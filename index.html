@@ -76,22 +76,6 @@
       box-shadow: 0 14px 32px -12px rgba(251, 171, 255, 0.18);
     }
 
-    @keyframes goldShimmer {
-      0% { transform: translateX(-140%) skewX(-20deg); }
-      55%, 100% { transform: translateX(240%) skewX(-20deg); }
-    }
-
-    .promoted-gold-btn::after {
-      content: "";
-      position: absolute;
-      top: 0;
-      left: 0;
-      width: 45%;
-      height: 100%;
-      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.75), transparent);
-      animation: goldShimmer 2.8s infinite ease-in-out;
-      pointer-events: none;
-    }
     /* Gold Priority Showcase & Cards */
     .priority-gold-banner {
       position: relative;
@@ -180,7 +164,6 @@
         0 0 36px rgba(147, 51, 234, 0.35),
         inset 0 0 14px rgba(216, 180, 254, 0.22);
     }
-    
 
     /* Name & Design Title Neon Styles */
     .neon-name-none {
@@ -352,21 +335,12 @@
 
   <!-- Top Navigation Bar -->
   <nav class="bg-[#051424]/95 backdrop-blur-md sticky top-0 z-40 border-b border-white/10 shadow-sm">
-  <div class="flex justify-between items-center px-4 md:px-8 py-3.5 max-w-7xl mx-auto w-full gap-3">
-    <div class="flex items-center gap-3 shrink-0">
+    <div class="flex justify-between items-center px-4 md:px-8 py-3.5 max-w-7xl mx-auto w-full gap-3">
       <a href="#" onclick="resetToAgeGate(event)" title="Refresh & re-verify age" class="flex items-center gap-3 group shrink-0">
         <img src="logo.jpg" alt="MNF DESIGNS" class="w-9 h-9 rounded-lg object-cover border border-secondary/30 shrink-0" onerror="this.style.display='none'" />
         <span class="text-xl font-black tracking-tight bg-gradient-to-r from-secondary to-tertiary bg-clip-text text-transparent group-hover:brightness-110 transition">
           MNF DESIGNS
         </span>
-      </a>
-
-      <button type="button" onclick="openPromotedModal()"
-        class="promoted-gold-btn relative overflow-hidden px-3.5 py-1.5 rounded-full font-mono text-xs font-extrabold tracking-wide text-[#1a1100] bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-500 border border-amber-200/80 shadow-md shadow-amber-500/25 hover:scale-105 active:scale-95 transition-transform flex items-center gap-1.5 shrink-0">
-        <span class="material-symbols-outlined text-sm">workspace_premium</span>
-        <span>Promoted Designs</span>
-      </button>
-    </div>
       </a>
 
       <!-- Right Header Controls -->
@@ -1095,19 +1069,6 @@
       document.getElementById("ageGateBlockedView").classList.add("hidden");
       document.getElementById("ageGateQuestionView").classList.remove("hidden");
     }
-    function openPromotedModal() {
-      const modal = document.getElementById("promotedDesignsModal");
-      if (!modal) return;
-      modal.classList.remove("hidden");
-      modal.classList.add("flex");
-    }
-
-    function closePromotedModal() {
-      const modal = document.getElementById("promotedDesignsModal");
-      if (!modal) return;
-      modal.classList.add("hidden");
-      modal.classList.remove("flex");
-    }
 
     // Discounts (1% to 100%)
     function getDiscountsMap() {
@@ -1224,36 +1185,6 @@
         `;
       }
     }
-    <!-- Promoted Designs Modal -->
-  <div id="promotedDesignsModal"
-    class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4"
-    onclick="if(event.target === this) closePromotedModal()">
-    <div class="bg-[#081b2e] border border-amber-400/40 rounded-2xl max-w-md w-full overflow-hidden shadow-2xl shadow-amber-500/15 text-white">
-      <div class="w-full bg-black/40 border-b border-white/10">
-        <img src="Promoted Designs.jfif" alt="Promoted Designs"
-          class="w-full max-h-60 object-cover" onerror="this.style.display='none'" />
-      </div>
-
-      <div class="p-5 space-y-3">
-        <h3 class="text-lg font-extrabold text-amber-300 tracking-wide">
-          Promoted your Designs
-        </h3>
-        <p class="text-sm text-slate-200 leading-relaxed">
-          Promote your design so it appears first at the top of the site and gets maximum visibility from visitors and buyers.
-        </p>
-        <div class="bg-amber-400/10 border border-amber-400/30 rounded-xl px-3.5 py-2.5 font-mono text-xs font-bold text-amber-200">
-          3days for 1000 cash mnfclub
-        </div>
-
-        <div class="pt-2 flex justify-end">
-          <button type="button" onclick="closePromotedModal()"
-            class="px-4 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-mono font-bold text-white transition">
-            Close
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
 
     // ---------- Null-safe DOM helpers (never throw on missing elements) ----------
     function elById(id) { return document.getElementById(id); }
