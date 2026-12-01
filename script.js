@@ -980,6 +980,7 @@ async function init() {
   renderCategoryFilters();
   updateApprovalModeUI();
   await fetchShowcaseData();
+  renderArticlesPublic();
   checkHashCreatorRoute();
 
   window.addEventListener("hashchange", checkHashCreatorRoute);
@@ -1011,6 +1012,11 @@ function setupCategorySelects() {
   const optionsHtml = CATEGORIES.map(c => `<option value="${c}">${c}</option>`).join("");
   document.getElementById("designCategorySelect").innerHTML = optionsHtml;
   document.getElementById("editDesignCategory").innerHTML = optionsHtml;
+
+  const bulkSelect = elById("bulkDiscountCategorySelect");
+  if (bulkSelect) {
+    bulkSelect.innerHTML = `<option value="">— Select Category —</option>` + optionsHtml;
+  }
 
   const roundsSelect = elById("experRoundsInput");
   if (roundsSelect) {
@@ -1423,6 +1429,7 @@ async function fetchShowcaseData() {
   renderNavControls();
   renderShowcase();
   renderExpServicesGrid();
+  renderArticlesPublic();
   if (activePortfolioCreatorId) renderCreatorPortfolio();
   if (isAdminUser() && !document.getElementById("adminPageView").classList.contains("hidden")) {
     renderAdminDashboard();
@@ -1457,14 +1464,48 @@ function flipCardPhoto(event, designId, delta) {
   const current = cardSlideIndexes[designId] || 0;
   const next = (current + delta + imgs.length) % imgs.length;
   cardSlideIndexes[designId] = next;
-  renderShowcase();
+  updateCardImageInPlace(designId, imgs, next);
 }
 
 function setCardPhotoIndex(event, designId, idx) {
   event.stopPropagation();
+  const item = allDesigns.find(d => String(d.id) === String(designId));
+  if (!item) return;
+  const imgs = getDesignImages(item);
   cardSlideIndexes[designId] = idx;
-  renderShowcase();
+  updateCardImageInPlace(designId, imgs, idx);
 }
+
+function updateCardImageInPlace(designId, imgs, activeIdx) {
+  const cards = document.querySelectorAll(`[data-design-id="${designId}"]`);
+  cards.forEach(card => {
+    const img = card.querySelector('.card-slide-img');
+    if (img) {
+      img.src = imgs[activeIdx] || '';
+    }
+    const dots = card.querySelectorAll('.card-dot');
+    dots.forEach((dot, i) => {
+      dot.className = `card-dot w-2 h-2 rounded-full transition ${i === activeIdx ? "bg-secondary scale-110" : "bg-white/40 hover:bg-white/75"}`;
+    });
+  });
+  preloadAdjacentImages(imgs, activeIdx);
+}
+
+function preloadAdjacentImages(imgs, currentIdx) {
+  if (imgs.length <= 1) return;
+  const prevIdx = (currentIdx - 1 + imgs.length) % imgs.length;
+  const nextIdx = (currentIdx + 1) % imgs.length;
+  [prevIdx, nextIdx].forEach(i => {
+    if (!preloadCache[imgs[i]]) {
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = imgs[i];
+      preloadCache[imgs[i]] = true;
+    }
+  });
+}
+
+const preloadCache = {};
 
 function compareDesignsByStarsAndAlphabet(a, b) {
   const prioA = isDesignPriorityActive(a) ? 1 : 0;
@@ -1496,6 +1537,7 @@ function buildDesignCardElement(item, creator, options = {}) {
   const neonGlowClass = getCardNeonGlowClass(getPrimaryBadge(creator));
   const card = document.createElement("div");
   card.className = `glass-card rounded-xl overflow-hidden cursor-pointer flex flex-col justify-between ${(isPriority || forceGold) ? "featured-card" : neonGlowClass}`;
+  card.setAttribute('data-design-id', item.id);
   card.onclick = () => { incrementDesignClick(item.id); openInspectorModal(item, creator, activeIdx); };
 
   const adminTimeStr = (isAdminUser() && priorityUntil !== Infinity) ? ` • ${formatRemainingTime(priorityUntil)}` : "";
@@ -1518,7 +1560,7 @@ function buildDesignCardElement(item, creator, options = {}) {
       <div class="absolute bottom-2 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1 bg-black/65 px-2 py-1 rounded-full">
         ${imgs.map((_, dotIdx) => `
           <button type="button" onclick="setCardPhotoIndex(event, '${item.id}', ${dotIdx})"
-            class="w-2 h-2 rounded-full transition ${dotIdx === activeIdx ? "bg-secondary scale-110" : "bg-white/40 hover:bg-white/75"}"></button>
+            class="card-dot w-2 h-2 rounded-full transition ${dotIdx === activeIdx ? "bg-secondary scale-110" : "bg-white/40 hover:bg-white/75"}"></button>
         `).join("")}
       </div>
     `
@@ -1536,7 +1578,7 @@ function buildDesignCardElement(item, creator, options = {}) {
   card.innerHTML = `
     <div>
       <div class="relative h-44 bg-black/40 overflow-hidden ${getImgBannerFrameClass(extras.banner)}">
-        <img src="${currentImg}" alt="${item.title}" loading="lazy" class="w-full h-full object-cover transition duration-300 hover:scale-105" />
+        <img src="${currentImg}" alt="${item.title}" loading="lazy" decoding="async" class="card-slide-img w-full h-full object-cover transition duration-300 hover:scale-105" />
         ${priorityTagHtml}
         ${galleryControlsHtml}
         ${renderCardPriceBadgeHtml(item)}
@@ -2030,9 +2072,10 @@ function renderAdminDashboard() {
     }).join("");
   }
 
-  // Admin Chat Monitor & EXP Services
+  // Admin Chat Monitor & EXP Services & Articles
   fetchAllUserMessagesAdmin().then(() => renderAdminUserChatsMonitor());
   renderAdminExpServices();
+  renderAdminArticles();
 }
 
 function openInspectorModalById(designId) {
@@ -2943,7 +2986,13 @@ function renderAdminUserChatsMonitor() {
         <div class="text-xs text-on-surface-variant line-clamp-1 bg-black/25 rounded-lg p-2">
           ${escapeHtml(lastMsg?.message || "(image)")}
         </div>
-        <div class="text-[10px] font-mono text-orange-300/80">${msgs.length} messages • Double-click to view</div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[10px] font-mono text-orange-300/80">${msgs.length} messages • Double-click to view</span>
+          <button type="button" onclick="event.stopPropagation(); adminDeleteThread('${key}')"
+            class="px-2 py-0.5 rounded-lg bg-red-950/60 border border-red-500/40 text-red-300 font-mono text-[10px] font-bold hover:bg-red-900/50 transition">
+            Delete Thread
+          </button>
+        </div>
       </div>
     `;
   }).join("");
@@ -2965,15 +3014,18 @@ function openAdminChatViewer(threadKey) {
 
   const box = elById("adminChatViewerMessages");
   if (box) {
+    const threadKey = [ids[0], ids[1]].sort().join("_");
     box.innerHTML = msgs.map(m => {
       const sender = profilesMap[m.sender_id] || { display_name: "User" };
       const imgHtml = m.image_url ? `<img src="${m.image_url}" class="chat-img-preview mt-1" />` : "";
       return `
-        <div class="flex flex-col items-start">
-          <div class="max-w-[85%] rounded-2xl px-3.5 py-2 text-xs bg-surface-container-high border border-white/10 text-on-surface">
+        <div class="flex flex-col items-start group">
+          <div class="max-w-[85%] rounded-2xl px-3.5 py-2 text-xs bg-surface-container-high border border-white/10 text-on-surface relative">
             <div class="font-mono text-[10px] mb-0.5 text-orange-300 font-bold">${sender.display_name}</div>
             ${m.message ? `<div class="leading-relaxed break-words">${escapeHtml(m.message)}</div>` : ""}
             ${imgHtml}
+            <button type="button" onclick="adminDeleteSingleMessage('${m.id}'); this.closest('.group').remove();"
+              class="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-red-600 text-white text-[10px] items-center justify-center hidden group-hover:flex transition" title="Delete message">✕</button>
           </div>
         </div>
       `;
@@ -3002,10 +3054,43 @@ async function confirmMonthlyCleanup(type) {
   try {
     const { error } = await sb.from("user_messages").delete().lt("created_at", cutoff);
     if (error) throw error;
-    alert("Cleaned up user chats older than 30 days.");
-    await fetchUserMessages();
+    showToast("Cleaned up user chats older than 30 days.");
+    await fetchAllUserMessagesAdmin();
+    renderAdminUserChatsMonitor();
   } catch (err) {
-    alert(err.message || "Cleanup failed.");
+    showToast(err.message || "Cleanup failed.", 3000);
+  }
+}
+
+async function adminDeleteThread(threadKey) {
+  if (!isAdminUser()) return;
+  if (!confirm("Delete this entire conversation thread? This cannot be undone.")) return;
+  const ids = threadKey.split("_");
+  try {
+    const msgs = allUserMessages.filter(m => {
+      const key = [m.sender_id, m.receiver_id].sort().join("_");
+      return key === threadKey;
+    });
+    for (const m of msgs) {
+      await sb.from("user_messages").delete().eq("id", m.id);
+    }
+    showToast(`Deleted ${msgs.length} messages from thread.`);
+    await fetchAllUserMessagesAdmin();
+    renderAdminUserChatsMonitor();
+  } catch (err) {
+    showToast(err.message || "Failed to delete thread.", 3000);
+  }
+}
+
+async function adminDeleteSingleMessage(msgId) {
+  if (!isAdminUser()) return;
+  try {
+    const { error } = await sb.from("user_messages").delete().eq("id", msgId);
+    if (error) throw error;
+    allUserMessages = allUserMessages.filter(m => m.id !== msgId);
+    showToast("Message deleted.");
+  } catch (err) {
+    showToast(err.message || "Failed to delete message.", 3000);
   }
 }
 
@@ -3191,6 +3276,197 @@ async function adminSetExpExactStars(expId) {
   } catch {}
   await sb.from("exp_services").update({ stars: next }).eq("id", expId);
   await fetchShowcaseData();
+}
+
+// ==================== Admin Articles / News ====================
+function getArticles() {
+  try { return JSON.parse(localStorage.getItem("mnf_articles") || "[]"); } catch { return []; }
+}
+
+function saveArticles(articles) {
+  localStorage.setItem("mnf_articles", JSON.stringify(articles));
+}
+
+function getVisibleArticles() {
+  const now = Date.now();
+  return getArticles().filter(a => {
+    if (a.expiresAt && new Date(a.expiresAt).getTime() <= now) return false;
+    return true;
+  });
+}
+
+function publishArticle(headline, body, imageUrl, mode, durationHours) {
+  if (!isAdminUser()) return;
+  const articles = getArticles();
+  const article = {
+    id: `art_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+    headline: headline.trim(),
+    body: body.trim(),
+    imageUrl: imageUrl || "",
+    mode,
+    expiresAt: mode === "timed" && durationHours > 0 ? new Date(Date.now() + durationHours * 3600 * 1000).toISOString() : null,
+    createdAt: new Date().toISOString()
+  };
+  articles.unshift(article);
+  saveArticles(articles);
+  renderArticlesPublic();
+  renderAdminArticles();
+}
+
+function deleteArticle(articleId) {
+  if (!isAdminUser()) return;
+  const articles = getArticles().filter(a => a.id !== articleId);
+  saveArticles(articles);
+  renderArticlesPublic();
+  renderAdminArticles();
+}
+
+function renderArticlesPublic() {
+  const container = elById("articlesSection");
+  if (!container) return;
+  const visible = getVisibleArticles();
+  if (visible.length === 0) {
+    container.classList.add("hidden");
+    container.innerHTML = "";
+    return;
+  }
+  container.classList.remove("hidden");
+  container.innerHTML = `
+    <div class="max-w-7xl mx-auto px-4 md:px-8 space-y-6">
+      <div class="flex items-center gap-2 border-b border-secondary/20 pb-3">
+        <span class="material-symbols-outlined text-secondary text-xl">newspaper</span>
+        <h2 class="text-2xl font-black text-secondary">News &amp; Updates</h2>
+      </div>
+      ${visible.map(a => `
+        <article class="glass-card rounded-2xl overflow-hidden border border-secondary/25">
+          ${a.imageUrl ? `<img src="${a.imageUrl}" alt="${escapeHtml(a.headline)}" class="w-full h-48 md:h-64 object-cover" loading="lazy" decoding="async" />` : ""}
+          <div class="p-6 space-y-2">
+            <h3 class="text-xl md:text-2xl font-black text-on-surface">${escapeHtml(a.headline)}</h3>
+            <time class="text-xs font-mono text-on-surface-variant block">${new Date(a.createdAt).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })}</time>
+            <div class="text-sm text-on-surface-variant leading-relaxed whitespace-pre-line">${escapeHtml(a.body)}</div>
+            ${a.expiresAt ? `<div class="text-[11px] font-mono text-tertiary">Expires: ${formatRemainingTime(new Date(a.expiresAt).getTime())}</div>` : ""}
+          </div>
+        </article>
+      `).join("")}
+    </div>
+  `;
+}
+
+function renderAdminArticles() {
+  const container = elById("adminArticlesList");
+  if (!container) return;
+  const articles = getArticles();
+  const badge = elById("adminArticlesCountBadge");
+  if (badge) badge.textContent = `${articles.length} Articles`;
+
+  if (articles.length === 0) {
+    container.innerHTML = `<div class="text-xs text-on-surface-variant font-mono p-4 bg-surface-container-low rounded-xl">No articles published yet.</div>`;
+    return;
+  }
+  container.innerHTML = articles.map(a => {
+    const isExpired = a.expiresAt && new Date(a.expiresAt).getTime() <= Date.now();
+    return `
+      <div class="bg-surface-container-low border ${isExpired ? "border-red-500/30" : "border-secondary/30"} rounded-xl p-4 space-y-2">
+        ${a.imageUrl ? `<img src="${a.imageUrl}" class="w-full h-24 object-cover rounded-lg" />` : ""}
+        <div class="font-bold text-sm text-on-surface">${escapeHtml(a.headline)}</div>
+        <div class="text-xs text-on-surface-variant line-clamp-2">${escapeHtml(a.body)}</div>
+        <div class="flex items-center justify-between gap-2 pt-1 border-t border-white/5">
+          <span class="text-[10px] font-mono text-on-surface-variant">${a.mode === "timed" ? (isExpired ? "Expired" : formatRemainingTime(new Date(a.expiresAt).getTime())) : "Permanent"}</span>
+          <button type="button" onclick="deleteArticle('${a.id}')"
+            class="px-2.5 py-1 rounded-lg bg-red-950/60 border border-red-500/40 text-red-300 font-mono text-xs font-bold hover:bg-red-900/50 transition">
+            Delete
+          </button>
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+function handleArticlePublish(e) {
+  e.preventDefault();
+  const headline = elById("articleHeadlineInput")?.value || "";
+  const body = elById("articleBodyInput")?.value || "";
+  const imageUrl = elById("articleImageUrlInput")?.value || "";
+  const mode = elById("articleModeSelect")?.value || "permanent";
+  const hours = Number(elById("articleDurationInput")?.value || 24);
+
+  if (!headline.trim()) { showToast("Headline is required."); return; }
+  if (!body.trim()) { showToast("Body is required."); return; }
+
+  publishArticle(headline, body, imageUrl, mode, hours);
+  showToast("Article published!");
+  elById("adminArticleForm")?.reset();
+  toggleArticleDurationInput();
+}
+
+function toggleArticleDurationInput() {
+  const mode = elById("articleModeSelect")?.value || "permanent";
+  const wrap = elById("articleDurationWrap");
+  if (wrap) wrap.classList.toggle("hidden", mode !== "timed");
+}
+
+// ==================== Bulk Category Discount ====================
+function renderBulkDiscountPanel() {
+  const container = elById("bulkDiscountCreatorsList");
+  const cat = elById("bulkDiscountCategorySelect")?.value;
+  if (!container || !cat) return;
+
+  const designsInCat = allDesigns.filter(d => d.category === cat);
+  const creatorIds = [...new Set(designsInCat.map(d => d.user_id))];
+
+  if (creatorIds.length === 0) {
+    container.innerHTML = `<div class="text-xs text-on-surface-variant font-mono p-3">No creators found in "${cat}".</div>`;
+    return;
+  }
+
+  container.innerHTML = creatorIds.map(uid => {
+    const p = profilesMap[uid] || { display_name: "Creator", avatar_url: "logo.jpg" };
+    const count = designsInCat.filter(d => d.user_id === uid).length;
+    return `
+      <label class="flex items-center gap-3 p-2 rounded-lg hover:bg-white/5 cursor-pointer transition">
+        <input type="checkbox" class="bulk-discount-check w-4 h-4 rounded bg-surface-container-low border border-white/15 text-emerald-400 focus:ring-0 cursor-pointer" value="${uid}" checked />
+        <img src="${p.avatar_url || 'logo.jpg'}" class="w-8 h-8 rounded-lg object-cover border border-emerald-400/30 shrink-0" />
+        <div class="min-w-0">
+          <div class="font-bold text-xs text-on-surface truncate">${p.display_name}</div>
+          <div class="text-[10px] font-mono text-on-surface-variant">${count} design${count !== 1 ? "s" : ""} in ${cat}</div>
+        </div>
+      </label>
+    `;
+  }).join("");
+}
+
+async function applyBulkCategoryDiscount() {
+  if (!isAdminUser()) return;
+  const cat = elById("bulkDiscountCategorySelect")?.value;
+  const pct = Math.min(100, Math.max(1, Math.round(Number(elById("bulkDiscountPctInput")?.value || 0))));
+  if (!cat || !pct) { showToast("Select category and enter percentage."); return; }
+
+  const checked = document.querySelectorAll(".bulk-discount-check:checked");
+  const selectedIds = new Set(Array.from(checked).map(cb => cb.value));
+  if (selectedIds.size === 0) { showToast("Select at least one creator."); return; }
+
+  const designsToDiscount = allDesigns.filter(d => d.category === cat && selectedIds.has(d.user_id));
+  let count = 0;
+  for (const d of designsToDiscount) {
+    await applyDesignDiscount(d.id, pct);
+    count++;
+  }
+  showToast(`Applied ${pct}% discount to ${count} designs in ${cat}!`);
+}
+
+async function clearBulkCategoryDiscount() {
+  if (!isAdminUser()) return;
+  const cat = elById("bulkDiscountCategorySelect")?.value;
+  if (!cat) { showToast("Select a category."); return; }
+
+  const checked = document.querySelectorAll(".bulk-discount-check:checked");
+  const selectedIds = new Set(Array.from(checked).map(cb => cb.value));
+
+  const designsToClear = allDesigns.filter(d => d.category === cat && selectedIds.has(d.user_id) && getDesignDiscountPercent(d) > 0);
+  for (const d of designsToClear) {
+    await clearDesignDiscount(d.id);
+  }
+  showToast(`Removed discounts from ${designsToClear.length} designs in ${cat}.`);
 }
 
 init();

@@ -624,6 +624,91 @@
       </div>
     </div>
 
+    <!-- Admin: Bulk Category Discount -->
+    <div class="glass-card rounded-2xl p-6 border border-emerald-400/40 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
+        <div>
+          <h3 class="text-lg font-bold text-emerald-300">Bulk Category Discount</h3>
+          <p class="text-xs text-on-surface-variant font-mono mt-0.5">Select a category, pick creators, and apply a discount to all their designs in that category at once.</p>
+        </div>
+      </div>
+      <div class="space-y-3">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+          <div>
+            <label class="block font-mono text-xs text-on-surface-variant mb-1">Category</label>
+            <select id="bulkDiscountCategorySelect" onchange="renderBulkDiscountPanel()"
+              class="w-full rounded-lg bg-surface-container-low border border-white/15 px-3 py-2 text-sm text-on-surface focus:border-emerald-400 focus:ring-0 outline-none">
+              <option value="">— Select Category —</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-mono text-xs text-on-surface-variant mb-1">Discount %</label>
+            <input id="bulkDiscountPctInput" type="number" min="1" max="100" value="20" placeholder="1-100"
+              class="w-full rounded-lg bg-surface-container-low border border-white/15 px-3 py-2 text-sm text-on-surface focus:border-emerald-400 focus:ring-0 outline-none" />
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="applyBulkCategoryDiscount()"
+              class="flex-1 py-2 rounded-lg bg-emerald-400 text-slate-950 font-mono text-xs font-black hover:bg-emerald-300 transition">
+              Apply to Selected
+            </button>
+            <button type="button" onclick="clearBulkCategoryDiscount()"
+              class="px-3 py-2 rounded-lg bg-red-950/60 border border-red-500/40 text-red-300 font-mono text-xs font-bold hover:bg-red-900/50 transition">
+              Clear
+            </button>
+          </div>
+        </div>
+        <div id="bulkDiscountCreatorsList" class="space-y-1 max-h-64 overflow-y-auto custom-scrollbar"></div>
+      </div>
+    </div>
+
+    <!-- Admin: Articles / News -->
+    <div class="glass-card rounded-2xl p-6 border border-secondary/40 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
+        <div>
+          <h3 class="text-lg font-bold text-secondary">Articles &amp; News</h3>
+          <p class="text-xs text-on-surface-variant font-mono mt-0.5">Publish articles displayed above the footer. Timed articles auto-expire.</p>
+        </div>
+        <span id="adminArticlesCountBadge" class="font-mono text-xs text-on-surface-variant">0 Articles</span>
+      </div>
+      <form id="adminArticleForm" onsubmit="handleArticlePublish(event)" class="space-y-3">
+        <div>
+          <label class="block font-mono text-xs text-on-surface-variant mb-1">Headline</label>
+          <input id="articleHeadlineInput" type="text" required placeholder="Article headline..."
+            class="w-full rounded-lg bg-surface-container-low border border-white/15 px-3 py-2 text-sm text-on-surface focus:border-secondary focus:ring-0 outline-none" />
+        </div>
+        <div>
+          <label class="block font-mono text-xs text-on-surface-variant mb-1">Body</label>
+          <textarea id="articleBodyInput" rows="3" required placeholder="Article content..."
+            class="w-full rounded-lg bg-surface-container-low border border-white/15 px-3 py-2 text-sm text-on-surface focus:border-secondary focus:ring-0 outline-none"></textarea>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block font-mono text-xs text-on-surface-variant mb-1">Image URL (Optional)</label>
+            <input id="articleImageUrlInput" type="url" placeholder="https://..."
+              class="w-full rounded-lg bg-surface-container-low border border-white/15 px-3 py-2 text-sm text-on-surface focus:border-secondary focus:ring-0 outline-none" />
+          </div>
+          <div>
+            <label class="block font-mono text-xs text-on-surface-variant mb-1">Mode</label>
+            <select id="articleModeSelect" onchange="toggleArticleDurationInput()"
+              class="w-full rounded-lg bg-surface-container-low border border-white/15 px-3 py-2 text-sm text-on-surface focus:border-secondary focus:ring-0 outline-none">
+              <option value="permanent">Permanent</option>
+              <option value="timed">Timed (auto-expire)</option>
+            </select>
+          </div>
+          <div id="articleDurationWrap" class="hidden">
+            <label class="block font-mono text-xs text-on-surface-variant mb-1">Duration (Hours)</label>
+            <input id="articleDurationInput" type="number" min="1" max="8760" value="72"
+              class="w-full rounded-lg bg-surface-container-low border border-white/15 px-3 py-2 text-sm text-on-surface focus:border-secondary focus:ring-0 outline-none" />
+          </div>
+        </div>
+        <button type="submit"
+          class="w-full py-2.5 rounded-lg bg-secondary text-on-secondary font-bold text-xs uppercase tracking-wider hover:brightness-110 transition shadow-md">
+          Publish Article
+        </button>
+      </form>
+      <div id="adminArticlesList" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+    </div>
+
     <!-- Admin: All EXP SERVICES & Priority Subscription -->
     <div class="glass-card rounded-2xl p-6 border border-emerald-400/40 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
@@ -970,6 +1055,9 @@
       </div>
     </div>
   </div>
+
+  <!-- Articles / News Section (Above Footer, SEO friendly) -->
+  <section id="articlesSection" class="hidden py-10"></section>
 
   <!-- Footer -->
   <footer id="siteFooter" class="bg-[#051424] text-on-surface border-t border-white/5 py-10 mt-14">

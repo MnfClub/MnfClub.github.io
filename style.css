@@ -421,6 +421,10 @@ body {
   transform: translateY(-1px);
 }
 
+#articlesSection .glass-card:hover {
+  transform: none;
+}
+
 .custom-scrollbar::-webkit-scrollbar {
   width: 6px;
   height: 6px;
