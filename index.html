@@ -237,10 +237,14 @@
             <span class="material-symbols-outlined text-xl">badge</span>
             Creator Profile Card
           </div>
-          <button type="button" onclick="closePanels()"
+          <button id="profileCardCloseBtn" type="button" onclick="attemptClosePanels()"
             class="px-3.5 py-1.5 rounded-lg bg-surface-container-high border border-white/15 text-xs font-bold text-on-surface hover:border-secondary transition">
             Close
           </button>
+        </div>
+
+        <div id="profileCardGateNotice" class="hidden rounded-xl bg-amber-400/10 border border-amber-400/40 px-4 py-3 text-xs text-amber-200 leading-relaxed">
+          <span class="font-bold">Profile required:</span> Complete your Creator Name, Discord Username and Avatar, then press Save Profile Card to continue. This card cannot be dismissed until it is saved.
         </div>
 
         <div id="studioCreatorCardBox" class="blue-neon-card rounded-xl p-4 flex items-center gap-4">
@@ -395,6 +399,25 @@
         </div>
 
         <div id="priorityGoldGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6"></div>
+      </section>
+
+      <!-- Recent / Latest Activity Section (visible to everyone, signed-in or not) -->
+      <section id="recentActivitySection" class="space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-tertiary/25 pb-3.5">
+          <div class="space-y-1">
+            <div class="inline-flex items-center gap-2 px-3 py-0.5 rounded-full bg-tertiary/15 border border-tertiary/35 text-tertiary font-mono text-[11px] font-bold">
+              <span class="relative flex h-2 w-2">
+                <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-tertiary opacity-75"></span>
+                <span class="relative inline-flex rounded-full h-2 w-2 bg-tertiary"></span>
+              </span>
+              <span>RECENT / LATEST • حديثة &middot; ما تم نشره مؤخراً</span>
+            </div>
+            <h2 class="text-xl md:text-2xl font-black text-on-surface">Recently Published Designs</h2>
+          </div>
+        </div>
+        <div id="recentActivityGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          <div class="glass-card rounded-xl p-5 text-sm text-on-surface-variant col-span-full">Loading recent designs...</div>
+        </div>
       </section>
 
       <!-- Categories & Designs Display Area -->
@@ -931,7 +954,7 @@
         </form>
 
         <div id="modalDownloadWrap" class="hidden">
-          <a id="modalDownloadLink" href="#" target="_blank"
+          <a id="modalDownloadLink" href="#" target="_blank" onclick="handleModalDownloadClick(event)"
             class="w-full py-2.5 rounded-lg bg-gradient-to-r from-emerald-500 to-emerald-400 text-slate-950 font-bold text-xs text-center flex items-center justify-center gap-2 hover:brightness-110 transition shadow-md shadow-emerald-500/20">
             <span class="material-symbols-outlined text-sm">download</span>
             Download Design File

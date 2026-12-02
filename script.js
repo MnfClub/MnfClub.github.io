@@ -336,19 +336,84 @@ function isProfileComplete() {
   );
 }
 
-function requireProfileBeforeMessage(callback) {
+function persistPendingGate(gateInfo) {
+  try { localStorage.setItem(PENDING_GATE_KEY, JSON.stringify(gateInfo)); } catch {}
+}
+
+function consumePendingGate() {
+  try {
+    const raw = localStorage.getItem(PENDING_GATE_KEY);
+    if (!raw) return null;
+    localStorage.removeItem(PENDING_GATE_KEY);
+    return JSON.parse(raw);
+  } catch { return null; }
+}
+
+function runGateInfoAction(gateInfo) {
+  if (!gateInfo) return;
+  if (gateInfo.type === "message" && gateInfo.recipientId) {
+    openDirectMessage(gateInfo.recipientId);
+  } else if (gateInfo.type === "download" && gateInfo.url) {
+    window.open(gateInfo.url, "_blank");
+  }
+}
+
+// Locks the Creator Profile Card open until the user fills and saves it
+function openProfileCardGate(statusText) {
+  profileCardMandatory = true;
+  openPanel("profileCardPanel", true);
+  showEl("profileCardGateNotice", true);
+  showEl("profileCardCloseBtn", false);
+  const msg = elById("profileStatusMsg");
+  if (msg) msg.textContent = statusText || "Please complete and save your Creator Profile Card (Name, Discord, and Image) to continue.";
+}
+
+function attemptClosePanels() {
+  if (profileCardMandatory && !isProfileComplete()) {
+    showToast("Please complete and save your Creator Profile Card first!", 3000);
+    return;
+  }
+  profileCardMandatory = false;
+  showEl("profileCardGateNotice", false);
+  showEl("profileCardCloseBtn", true);
+  closePanels();
+}
+
+function requireProfileBeforeMessage(callback, gateInfo) {
   if (!currentSessionUser) {
+    if (gateInfo) persistPendingGate(gateInfo);
     signInWithGoogle();
     return;
   }
   if (!isProfileComplete()) {
-    showToast("Please complete your Creator Profile Card first!", 3000);
-    openPanel("profileCardPanel");
-    const msg = elById("profileStatusMsg");
-    if (msg) msg.textContent = "Please complete and save your Creator Profile Card (Name, Discord, and Image) before sending messages.";
+    pendingGateAction = callback;
+    openProfileCardGate("Please complete and save your Creator Profile Card (Name, Discord, and Image) before sending messages.");
     return;
   }
   callback();
+}
+
+function requireProfileBeforeDownload(event, url, gateInfo) {
+  if (event) event.preventDefault();
+  event?.stopPropagation();
+  if (!url) return;
+
+  if (!currentSessionUser) {
+    persistPendingGate(gateInfo || { type: "download", url });
+    signInWithGoogle();
+    return;
+  }
+  if (!isProfileComplete()) {
+    pendingGateAction = () => window.open(url, "_blank");
+    openProfileCardGate("Please complete and save your Creator Profile Card (Name, Discord, and Image) before downloading.");
+    return;
+  }
+  window.open(url, "_blank");
+}
+
+function handleModalDownloadClick(event) {
+  const url = elById("modalDownloadLink")?.getAttribute("href") || "";
+  requireProfileBeforeDownload(event, url, { type: "download", url });
 }
 
 function setSiteFooterVisible(visible) {
@@ -911,6 +976,9 @@ let allExpServices = [];
 let allUserMessages = [];
 let activeDmRecipientId = null;
 let dmPendingImageFile = null;
+let profileCardMandatory = false;
+let pendingGateAction = null;
+const PENDING_GATE_KEY = "mnf_pending_gate";
 
 function isAdminUser() {
   return Boolean(
@@ -1051,6 +1119,18 @@ async function handleSessionState(session) {
   await fetchShowcaseData();
   renderNavControls();
   updateNotificationBar();
+
+  if (currentSessionUser) {
+    const pending = consumePendingGate();
+    if (pending) {
+      if (!isProfileComplete()) {
+        pendingGateAction = () => runGateInfoAction(pending);
+        openProfileCardGate();
+      } else {
+        runGateInfoAction(pending);
+      }
+    }
+  }
 }
 
 async function syncFounderBadgeForAdmin() {
@@ -1159,11 +1239,18 @@ function showShowcaseView() {
   document.getElementById("mainShowcaseWrapper").classList.remove("hidden");
   const expSec = elById("expServicesSection");
   const catSec = elById("categoriesSection");
+  const recentSec = elById("recentActivitySection");
   if (expSec) expSec.classList.add("hidden");
   if (catSec) catSec.classList.remove("hidden");
+  if (recentSec) recentSec.classList.remove("hidden");
 }
 
-function openPanel(panelId) {
+function openPanel(panelId, forceOpen) {
+  if (profileCardMandatory && !isProfileComplete() && panelId !== "profileCardPanel") {
+    showToast("Please complete and save your Creator Profile Card first!", 3000);
+    panelId = "profileCardPanel";
+    forceOpen = true;
+  }
   showShowcaseView();
   const profilePanel = document.getElementById("profileCardPanel");
   const publishPanel = document.getElementById("publishDesignPanel");
@@ -1176,7 +1263,7 @@ function openPanel(panelId) {
   publishPanel.classList.add("hidden");
   if (experPanel) experPanel.classList.add("hidden");
 
-  if (!isAlreadyOpen && targetPanel) {
+  if ((forceOpen || !isAlreadyOpen) && targetPanel) {
     targetPanel.classList.remove("hidden");
     targetPanel.scrollIntoView({ behavior: "smooth", block: "start" });
   }
@@ -1191,6 +1278,10 @@ function closePanels() {
 
 async function signOutUser() {
   await sb.auth.signOut();
+  profileCardMandatory = false;
+  pendingGateAction = null;
+  showEl("profileCardGateNotice", false);
+  showEl("profileCardCloseBtn", true);
   closePanels();
   showShowcaseView();
   updateChatFabVisibility();
@@ -1266,6 +1357,13 @@ async function saveDesignerProfile(e) {
       avatarUrl = await uploadMedia(file, "avatars");
     }
 
+    const displayName = document.getElementById("mnfNameInput").value.trim();
+    const contact = document.getElementById("discordInput").value.trim();
+
+    if (profileCardMandatory && (!displayName || !contact || !avatarUrl)) {
+      throw new Error("Name, Discord Username, and a Creator Avatar image are all required to continue.");
+    }
+
     const resolvedBadge = isAdminUser()
       ? (currentProfile?.badge || "Founder")
       : (currentProfile?.badge || "None");
@@ -1273,8 +1371,8 @@ async function saveDesignerProfile(e) {
     const payload = {
       id: currentSessionUser.id,
       email: currentSessionUser.email || "",
-      display_name: document.getElementById("mnfNameInput").value.trim(),
-      contact: document.getElementById("discordInput").value.trim(),
+      display_name: displayName,
+      contact: contact,
       avatar_url: avatarUrl,
       badge: resolvedBadge,
       updated_at: new Date().toISOString()
@@ -1290,6 +1388,16 @@ async function saveDesignerProfile(e) {
     msg.textContent = "Profile saved!";
     renderNavControls();
     await fetchShowcaseData();
+
+    if (profileCardMandatory && isProfileComplete()) {
+      profileCardMandatory = false;
+      showEl("profileCardGateNotice", false);
+      showEl("profileCardCloseBtn", true);
+      const action = pendingGateAction;
+      pendingGateAction = null;
+      closePanels();
+      if (action) action();
+    }
   } catch (err) {
     msg.textContent = err.message || "Failed to save profile.";
   } finally {
@@ -1572,7 +1680,7 @@ function buildDesignCardElement(item, creator, options = {}) {
 
   const downloadUrl = getDesignDownloadUrl(item);
   const downloadBtnHtml = downloadUrl
-    ? `<a href="${downloadUrl}" target="_blank" onclick="event.stopPropagation()" class="download-card-btn inline-flex items-center gap-1 mt-1"><span class="material-symbols-outlined text-xs">download</span>Download</a>`
+    ? `<a href="${downloadUrl}" target="_blank" onclick="requireProfileBeforeDownload(event, '${downloadUrl}', { type: 'download', url: '${downloadUrl}' })" class="download-card-btn inline-flex items-center gap-1 mt-1"><span class="material-symbols-outlined text-xs">download</span>Download</a>`
     : "";
 
   card.innerHTML = `
@@ -1612,8 +1720,32 @@ function buildDesignCardElement(item, creator, options = {}) {
   return card;
 }
 
+function renderRecentActivity() {
+  const grid = elById("recentActivityGrid");
+  if (!grid) return;
+
+  const recentItems = allDesigns
+    .filter(d => (d.status || "approved") === "approved")
+    .filter(d => !isDesignExpiredForPublic(d))
+    .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime())
+    .slice(0, 8);
+
+  if (recentItems.length === 0) {
+    grid.innerHTML = `<div class="glass-card rounded-xl p-5 text-sm text-on-surface-variant col-span-full">No designs published yet. Check back soon!</div>`;
+    return;
+  }
+
+  grid.innerHTML = "";
+  recentItems.forEach(item => {
+    const creator = profilesMap[item.user_id] || { display_name: "MNF Designer", contact: "N/A", avatar_url: "logo.jpg", badge: "None" };
+    grid.appendChild(buildDesignCardElement(item, creator, { showExpiryBadge: true }));
+  });
+}
+
 function renderShowcase() {
   const searchTerm = (document.getElementById("showcaseSearchInput")?.value || "").trim().toLowerCase();
+
+  renderRecentActivity();
 
   const publicApprovedDesigns = allDesigns
     .filter(d => (d.status || "approved") === "approved")
@@ -2472,17 +2604,21 @@ function showExpServicesSection() {
   const expSec = elById("expServicesSection");
   const catSec = elById("categoriesSection");
   const prioSec = elById("priorityGoldSection");
+  const recentSec = elById("recentActivitySection");
   if (expSec) expSec.classList.remove("hidden");
   if (catSec) catSec.classList.add("hidden");
   if (prioSec) prioSec.classList.add("hidden");
+  if (recentSec) recentSec.classList.add("hidden");
   renderExpServicesGrid();
 }
 
 function hideExpServicesSection() {
   const expSec = elById("expServicesSection");
   const catSec = elById("categoriesSection");
+  const recentSec = elById("recentActivitySection");
   if (expSec) expSec.classList.add("hidden");
   if (catSec) catSec.classList.remove("hidden");
+  if (recentSec) recentSec.classList.remove("hidden");
   renderShowcase();
 }
 
@@ -2545,7 +2681,7 @@ function renderExpServicesGrid() {
         </div>
         <div class="flex items-center justify-between gap-3 pt-2 border-t border-white/10">
           <span class="font-mono text-xs text-yellow-300 font-bold">★ ${stars}</span>
-          <button type="button" onclick="event.stopPropagation(); requireProfileBeforeMessage(() => openDirectMessage('${item.user_id}'))" class="px-3 py-1 rounded-lg bg-sky-400 text-slate-950 font-mono text-xs font-black hover:bg-sky-300 transition">Message</button>
+          <button type="button" onclick="event.stopPropagation(); requireProfileBeforeMessage(() => openDirectMessage('${item.user_id}'), { type: 'message', recipientId: '${item.user_id}' })" class="px-3 py-1 rounded-lg bg-sky-400 text-slate-950 font-mono text-xs font-black hover:bg-sky-300 transition">Message</button>
         </div>
       </div>
     `;
@@ -2651,14 +2787,15 @@ function openDirectMessageFromInspector() {
   requireProfileBeforeMessage(() => {
     closeInspectorModal();
     openDirectMessage(creatorId);
-  });
+  }, { type: "message", recipientId: creatorId });
 }
 
 function openDirectMessageFromPortfolio() {
   if (!activePortfolioCreatorId) return;
+  const creatorId = activePortfolioCreatorId;
   requireProfileBeforeMessage(() => {
-    openDirectMessage(activePortfolioCreatorId);
-  });
+    openDirectMessage(creatorId);
+  }, { type: "message", recipientId: creatorId });
 }
 
 async function openDirectMessage(recipientId) {
