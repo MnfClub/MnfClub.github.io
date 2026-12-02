@@ -146,6 +146,122 @@ async function clearDesignDiscount(designId) {
   }
 }
 
+// ==================== MNF Coins Economy ====================
+function getCoinsMap() {
+  try { return JSON.parse(localStorage.getItem("mnf_coins_balances") || "{}"); } catch { return {}; }
+}
+
+function setCoinsLocal(profileId, amount) {
+  if (!profileId) return;
+  try {
+    const map = getCoinsMap();
+    map[String(profileId)] = Math.max(0, Number(amount) || 0);
+    localStorage.setItem("mnf_coins_balances", JSON.stringify(map));
+  } catch {}
+}
+
+function getMnfCoins(profile) {
+  if (!profile) return 0;
+  const localMap = getCoinsMap();
+  const dbCoins = Number(profile.mnf_coins ?? 0);
+  if (localMap[String(profile.id)] !== undefined) {
+    return Math.max(0, Number(localMap[String(profile.id)]) || 0);
+  }
+  return Math.max(0, dbCoins);
+}
+
+// Persists a profile's MNF Coins balance to the DB, falling back to localStorage
+// if the mnf_coins column doesn't exist yet on this database.
+async function persistMnfCoins(profileId, nextBalance) {
+  const safeBalance = Math.max(0, Math.round(Number(nextBalance) || 0));
+  setCoinsLocal(profileId, safeBalance);
+  const profile = profilesMap[profileId];
+  if (profile) profile.mnf_coins = safeBalance;
+  if (currentProfile && String(currentProfile.id) === String(profileId)) currentProfile.mnf_coins = safeBalance;
+
+  const { error } = await sb.from("profiles").update({ mnf_coins: safeBalance }).eq("id", profileId);
+  return !error;
+}
+
+async function adminGrantCoins(profileId, delta) {
+  if (!isAdminUser()) return;
+  const profile = profilesMap[profileId];
+  if (!profile) return;
+  const next = getMnfCoins(profile) + (Number(delta) || 0);
+  await persistMnfCoins(profileId, next);
+  renderAdminDashboard();
+  renderNavControls();
+}
+
+async function adminSetExactCoins(profileId) {
+  if (!isAdminUser()) return;
+  const input = elById(`coinsAmount_${profileId}`);
+  if (!input) return;
+  const next = Math.max(0, Number(input.value) || 0);
+  await persistMnfCoins(profileId, next);
+  renderAdminDashboard();
+  renderNavControls();
+}
+
+// ==================== Ban System ====================
+function getBannedMap() {
+  try { return JSON.parse(localStorage.getItem("mnf_banned_users") || "{}"); } catch { return {}; }
+}
+
+function setBannedLocal(profileId, banned) {
+  if (!profileId) return;
+  try {
+    const map = getBannedMap();
+    map[String(profileId)] = Boolean(banned);
+    localStorage.setItem("mnf_banned_users", JSON.stringify(map));
+  } catch {}
+}
+
+function isUserBanned(profile) {
+  if (!profile) return false;
+  const localMap = getBannedMap();
+  if (localMap[String(profile.id)] !== undefined) return Boolean(localMap[String(profile.id)]);
+  return Boolean(profile.banned);
+}
+
+async function adminToggleBan(profileId) {
+  if (!isAdminUser()) return;
+  const profile = profilesMap[profileId];
+  if (!profile) return;
+  const nextBanned = !isUserBanned(profile);
+  setBannedLocal(profileId, nextBanned);
+  profile.banned = nextBanned;
+
+  const { error } = await sb.from("profiles").update({ banned: nextBanned }).eq("id", profileId);
+  renderAdminDashboard();
+}
+
+async function adminDeleteUser(profileId) {
+  if (!isAdminUser()) return;
+  const profile = profilesMap[profileId];
+  if (!profile) return;
+  if (!confirm(`Delete ${profile.display_name || "this user"}'s account? They will be able to sign up again with a fresh profile.`)) return;
+
+  const { error } = await sb.from("profiles").delete().eq("id", profileId);
+  if (!error) {
+    delete profilesMap[profileId];
+    await fetchShowcaseData();
+    renderAdminDashboard();
+  } else {
+    showToast(error.message || "Failed to delete user.", 3000);
+  }
+}
+
+function showBannedNoticeModal() {
+  const modal = elById("bannedNoticeModal");
+  if (modal) { modal.classList.remove("hidden"); modal.classList.add("flex"); }
+}
+
+function closeBannedNoticeModal() {
+  const modal = elById("bannedNoticeModal");
+  if (modal) { modal.classList.add("hidden"); modal.classList.remove("flex"); }
+}
+
 function computeDiscountedPrice(originalPrice, pct) {
   const orig = Math.max(0, Number(originalPrice) || 0);
   const safePct = Math.min(100, Math.max(0, Number(pct) || 0));
@@ -508,6 +624,7 @@ function renderCreatorPortfolio() {
   }
 
   document.getElementById("portfolioCreatorAvatar").src = creator.avatar_url || "logo.jpg";
+  setHtml("portfolioCreatorRoleFrame", renderRoleFrameOverlay(creator));
   const nameEl = document.getElementById("portfolioCreatorName");
   nameEl.textContent = creator.display_name || "MNF Creator";
   nameEl.className = `font-bold text-base ${getEffectiveNeonClass(badge, activePortfolioCreatorId)} truncate`;
@@ -858,6 +975,25 @@ function renderTitleGlowText(badgeOrProfile) {
   return renderSingleBadgeGlowText(badgeOrProfile);
 }
 
+// Role Frames / Overlays rendered directly over a Creator Card avatar.
+// Supports multiple active badges stacking seamlessly on the same avatar.
+function renderRoleFrameOverlay(profile) {
+  const badges = getProfileBadges(profile);
+  if (!badges.length) return "";
+  return badges.map(b => {
+    if (b === "Founder") {
+      return `<span class="role-frame-ring role-ring-founder"></span><span class="role-frame-badge role-badge-founder" title="Founder">👑</span>`;
+    }
+    if (b === "Designer") {
+      return `<span class="role-frame-ring role-ring-designer"></span><span class="role-frame-badge role-badge-designer" title="Designer">🖌️</span>`;
+    }
+    if (b === "Exper") {
+      return `<span class="role-frame-ring role-ring-exper"></span><span class="role-frame-badge role-badge-exper" title="Exper">⚡</span>`;
+    }
+    return "";
+  }).join("");
+}
+
 function getImgBannerFrameClass(bannerKey) {
   if (bannerKey === "founder") return "img-banner-frame-founder";
   if (bannerKey === "trusted") return "img-banner-frame-trusted";
@@ -971,7 +1107,7 @@ let activeInspectedCreator = null;
 let modalImages = [];
 let modalSlideIndex = 0;
 let requireAdminApproval = localStorage.getItem("mnf_require_approval") === "true";
-let adminSectionsOpen = { stars: false, designs: false, discount: false, creators: false, chatMonitor: false, expServices: false };
+let adminSectionsOpen = { stars: false, designs: false, discount: false, creators: false, chatMonitor: false, expServices: false, coins: false };
 let allExpServices = [];
 let allUserMessages = [];
 let activeDmRecipientId = null;
@@ -1101,6 +1237,17 @@ async function handleSessionState(session) {
 
   if (currentSessionUser) {
     await loadUserProfile();
+
+    if (!isAdminUser() && currentProfile && isUserBanned(currentProfile)) {
+      await sb.auth.signOut();
+      currentSessionUser = null;
+      currentProfile = null;
+      renderNavControls();
+      showShowcaseView();
+      showBannedNoticeModal();
+      return;
+    }
+
     if (isAdminUser()) {
       await syncFounderBadgeForAdmin();
     }
@@ -1192,7 +1339,19 @@ function renderNavControls() {
          </button>`
       : "";
 
+    const coinsBalance = getMnfCoins(currentProfile || { id: currentSessionUser.id });
+
     area.innerHTML = `
+      <div class="mnf-coins-badge px-3 py-1.5 rounded-full font-mono text-xs flex items-center gap-1.5">
+        <span>💰</span>
+        <span>${coinsBalance.toLocaleString()} MNF Coins</span>
+      </div>
+      <button type="button" onclick="openBuyCoinsModal()"
+        class="buy-coins-btn px-3 py-1.5 rounded-full font-mono text-xs flex items-center gap-1">
+        <span>+</span>
+        <span>Buy MNF Coins</span>
+      </button>
+
       <button type="button" onclick="openPanel('publishDesignPanel')"
         class="px-4 py-1.5 rounded-full bg-gradient-to-r from-secondary-container to-secondary text-on-secondary-container font-mono text-xs font-bold hover:brightness-110 transition shadow-md">
         Publish
@@ -1329,6 +1488,7 @@ function updateStudioProfileUI() {
   if (currentProfile?.avatar_url) {
     document.getElementById("studioAvatarImg").src = currentProfile.avatar_url;
   }
+  setHtml("studioRoleFrame", renderRoleFrameOverlay(currentProfile || {}));
 }
 
 async function loadUserProfile() {
@@ -1853,7 +2013,8 @@ function syncAdminSectionsVisibility() {
     discount: ["adminDiscountSection", "discountToggleState"],
     creators: ["adminCreatorsSection", "creatorsToggleState"],
     chatMonitor: ["adminChatMonitorSection", "chatMonitorToggleState"],
-    expServices: ["adminExpServicesSection", "expServicesToggleState"]
+    expServices: ["adminExpServicesSection", "expServicesToggleState"],
+    coins: ["adminCoinsSection", "coinsToggleState"]
   };
   Object.entries(sections).forEach(([key, [secId, stateId]]) => {
     const sec = document.getElementById(secId);
@@ -1966,25 +2127,42 @@ function renderAdminDashboard() {
     const extras = getCreatorExtras(p.id);
     const activeBanner = extras.banner || "";
     const activeNeon = extras.neon || "none";
+    const coinsBalance = getMnfCoins(p);
+    const banned = isUserBanned(p);
 
     return `
-      <div class="border rounded-xl p-4 space-y-3 ${getCreatorCardGlowClass(primaryBadge, p.id)}">
+      <div class="border rounded-xl p-4 space-y-3 ${getCreatorCardGlowClass(primaryBadge, p.id)} ${banned ? "opacity-60" : ""}">
         <div class="flex flex-wrap items-center justify-between gap-4">
           <div class="flex items-center gap-3 min-w-0">
-            <img src="${p.avatar_url || 'logo.jpg'}" alt="${p.display_name}"
-              class="w-11 h-11 rounded-xl object-cover shrink-0 cursor-pointer hover:ring-2 hover:ring-secondary transition ${getImgBannerFrameClass(activeBanner)}"
-              onclick="adminOpenCreatorProfile('${p.id}')" title="Click to view profile" />
+            <div class="role-frame-wrap shrink-0">
+              <img src="${p.avatar_url || 'logo.jpg'}" alt="${p.display_name}"
+                class="w-11 h-11 rounded-xl object-cover cursor-pointer hover:ring-2 hover:ring-secondary transition ${getImgBannerFrameClass(activeBanner)}"
+                onclick="adminOpenCreatorProfile('${p.id}')" title="Click to view profile" />
+              <div>${renderRoleFrameOverlay(p)}</div>
+            </div>
             <div class="min-w-0 space-y-1">
               <div class="flex items-center gap-2 flex-wrap">
                 <span class="font-bold text-sm ${getEffectiveNeonClass(primaryBadge, p.id)} truncate cursor-pointer hover:underline" onclick="adminEditCreatorName('${p.id}')" title="Click to edit name">${p.display_name || "No Name"}</span>
                 ${renderTitleGlowText(p)}
+                ${banned ? `<span class="px-2 py-0.5 rounded-full bg-red-950/60 border border-red-500/50 text-red-300 text-[10px] font-black">BANNED</span>` : ""}
               </div>
               <div class="text-xs font-mono text-tertiary truncate">Email: ${p.email || "Not recorded yet"}</div>
               <div class="text-[11px] font-mono text-sky-300 truncate">Discord: ${p.contact || "N/A"}</div>
-              <button type="button" onclick="event.stopPropagation(); requireProfileBeforeMessage(() => openDirectMessage('${p.id}'))"
-                class="mt-1 px-2.5 py-1 rounded-lg bg-gradient-to-r from-sky-400 to-blue-500 text-slate-950 font-mono text-[11px] font-black hover:brightness-110 transition shadow-sm cursor-pointer inline-flex items-center gap-1">
-                <span class="material-symbols-outlined text-xs">chat</span> Message
-              </button>
+              <div class="text-[11px] font-mono text-amber-300 font-bold">💰 ${coinsBalance.toLocaleString()} MNF Coins</div>
+              <div class="flex items-center gap-1.5 flex-wrap pt-0.5">
+                <button type="button" onclick="event.stopPropagation(); requireProfileBeforeMessage(() => openDirectMessage('${p.id}'))"
+                  class="px-2.5 py-1 rounded-lg bg-gradient-to-r from-sky-400 to-blue-500 text-slate-950 font-mono text-[11px] font-black hover:brightness-110 transition shadow-sm cursor-pointer inline-flex items-center gap-1">
+                  <span class="material-symbols-outlined text-xs">chat</span> Message
+                </button>
+                <button type="button" onclick="adminToggleBan('${p.id}')"
+                  class="px-2.5 py-1 rounded-lg font-mono text-[11px] font-black transition inline-flex items-center gap-1 ${banned ? "bg-emerald-600 hover:bg-emerald-500 text-white" : "bg-red-950/60 border border-red-500/40 text-red-300 hover:bg-red-900/60"}">
+                  ${banned ? "Unban" : "Ban"}
+                </button>
+                <button type="button" onclick="adminDeleteUser('${p.id}')"
+                  class="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-500 text-white font-mono text-[11px] font-black transition">
+                  Delete
+                </button>
+              </div>
             </div>
           </div>
 
@@ -2033,6 +2211,51 @@ function renderAdminDashboard() {
       </div>
     `;
   }).join("");
+
+  // Collapsible Grant / Manage MNF Coins Section
+  const coinsQuery = (document.getElementById("adminCoinsSearchInput")?.value || "").trim().toLowerCase();
+  const coinsCreatorsList = Object.values(profilesMap).filter(p => {
+    if (!coinsQuery) return true;
+    return (p.display_name || "").toLowerCase().includes(coinsQuery)
+      || (p.email || "").toLowerCase().includes(coinsQuery);
+  });
+  const coinsContainer = document.getElementById("adminCoinsList");
+  if (coinsContainer) {
+    if (coinsCreatorsList.length === 0) {
+      coinsContainer.innerHTML = `<div class="text-xs text-on-surface-variant font-mono p-4 bg-surface-container-low rounded-xl">No users found.</div>`;
+    } else {
+      coinsContainer.innerHTML = coinsCreatorsList.map(p => {
+        const balance = getMnfCoins(p);
+        return `
+          <div class="bg-surface-container-low border border-amber-400/25 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              <img src="${p.avatar_url || 'logo.jpg'}" alt="${p.display_name}" class="w-10 h-10 rounded-lg object-cover border border-amber-400/30 shrink-0 bg-black/40" />
+              <div class="min-w-0">
+                <div class="font-bold text-sm text-on-surface truncate">${p.display_name || "No Name"}</div>
+                <div class="text-[11px] font-mono text-amber-300 font-bold">💰 ${balance.toLocaleString()} MNF Coins</div>
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <button type="button" onclick="adminGrantCoins('${p.id}', 1000)"
+                class="px-2.5 py-1 rounded-lg bg-amber-400/20 border border-amber-400/40 text-amber-200 font-mono text-xs font-bold hover:bg-amber-400/30 transition">
+                +1,000
+              </button>
+              <button type="button" onclick="adminGrantCoins('${p.id}', -1000)"
+                class="px-2.5 py-1 rounded-lg bg-red-950/50 border border-red-500/35 text-red-300 font-mono text-xs font-bold hover:bg-red-900/50 transition">
+                -1,000
+              </button>
+              <input id="coinsAmount_${p.id}" type="number" min="0" value="${balance}"
+                class="w-24 rounded-lg bg-surface-container border border-white/15 px-2 py-1 text-xs font-mono text-on-surface focus:border-amber-400 focus:ring-0 outline-none" />
+              <button type="button" onclick="adminSetExactCoins('${p.id}')"
+                class="px-3 py-1 rounded-lg bg-amber-400 text-slate-950 font-mono text-xs font-black hover:bg-amber-300 transition">
+                Set Balance
+              </button>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+  }
 
   // Collapsible Discount Section (1% - 100%) with active discounts first
   const discountContainer = document.getElementById("adminDiscountList");
@@ -2230,25 +2453,128 @@ async function adminApproveInspectedDesign() {
   closeInspectorModal();
 }
 
+async function applyDesignPriorityMs(designId, ms, ownerOnly) {
+  const untilIso = new Date(Date.now() + ms).toISOString();
+  setDesignTimerMeta(designId, { priorityUntil: untilIso, priorityCleared: false });
+
+  let query = sb.from("designs").update({ is_featured: true, priority_until: untilIso }).eq("id", designId);
+  if (ownerOnly && currentSessionUser) query = query.eq("user_id", currentSessionUser.id);
+  let res = await query;
+
+  if (res.error) {
+    let fallbackQuery = sb.from("designs").update({ is_featured: true }).eq("id", designId);
+    if (ownerOnly && currentSessionUser) fallbackQuery = fallbackQuery.eq("user_id", currentSessionUser.id);
+    res = await fallbackQuery;
+  }
+
+  await fetchShowcaseData();
+  return !res.error;
+}
+
 async function adminGrantPrioritySubscription(designId) {
   if (!isAdminUser()) return;
   const val = Math.max(1, Number(document.getElementById(`prioVal_${designId}`)?.value || 1));
   const unit = document.getElementById(`prioUnit_${designId}`)?.value || "days";
   const ms = unit === "hours" ? val * 3600 * 1000 : val * 86400 * 1000;
-  const untilIso = new Date(Date.now() + ms).toISOString();
+  await applyDesignPriorityMs(designId, ms, false);
+}
 
-  setDesignTimerMeta(designId, { priorityUntil: untilIso, priorityCleared: false });
+// ==================== Self-Service Promotion with MNF Coins ====================
+const PROMOTE_PACKAGES = [
+  { days: 3, cost: 1000, label: "3 Days Promo" },
+  { days: 15, cost: 12000, label: "15 Days Promo" },
+  { days: 30, cost: 20000, label: "30 Days Promo" }
+];
 
-  let res = await sb.from("designs").update({
-    is_featured: true,
-    priority_until: untilIso
-  }).eq("id", designId);
+function canPromoteActiveDesign() {
+  if (!activeInspectedDesign || !currentSessionUser) return false;
+  if (isAdminUser()) return true;
+  const isOwner = String(currentSessionUser.id) === String(activeInspectedDesign.user_id);
+  return isOwner && isProfileComplete() && !isDesignPriorityActive(activeInspectedDesign);
+}
 
-  if (res.error) {
-    await sb.from("designs").update({ is_featured: true }).eq("id", designId);
+function updatePromoteButtonVisibility() {
+  const btn = elById("modalPromoteBtn");
+  if (!btn) return;
+  btn.classList.toggle("hidden", !canPromoteActiveDesign());
+}
+
+function openPromoteDesignModal() {
+  if (!activeInspectedDesign || !currentSessionUser) return;
+  if (!isAdminUser() && !canPromoteActiveDesign()) return;
+
+  const balance = getMnfCoins(currentProfile || { id: currentSessionUser.id });
+  const balanceNote = elById("promoteDesignBalanceNote");
+  if (balanceNote) {
+    balanceNote.textContent = isAdminUser()
+      ? "Admin Override — promote any design for free."
+      : `Your balance: 💰 ${balance.toLocaleString()} MNF Coins`;
   }
 
-  await fetchShowcaseData();
+  const packagesEl = elById("promoteDesignPackages");
+  if (packagesEl) {
+    packagesEl.innerHTML = PROMOTE_PACKAGES.map(pkg => `
+      <div class="promo-package-card rounded-xl p-4 text-center space-y-1.5" onclick="confirmPromoteDesign(${pkg.days}, ${pkg.cost})">
+        <div class="text-sm font-black text-amber-300">${pkg.label}</div>
+        <div class="font-mono text-xs text-on-surface-variant">${isAdminUser() ? "Free (Admin)" : `${pkg.cost.toLocaleString()} MNF Coins`}</div>
+      </div>
+    `).join("");
+  }
+
+  setText("promoteDesignStatusMsg", "");
+  const modal = elById("promoteDesignModal");
+  if (modal) { modal.classList.remove("hidden"); modal.classList.add("flex"); }
+}
+
+function closePromoteDesignModal(e) {
+  if (!e || e.target.id === "promoteDesignModal") {
+    const modal = elById("promoteDesignModal");
+    if (modal) { modal.classList.add("hidden"); modal.classList.remove("flex"); }
+  }
+}
+
+async function confirmPromoteDesign(days, cost) {
+  if (!activeInspectedDesign || !currentSessionUser) return;
+  const designId = activeInspectedDesign.id;
+  const msg = elById("promoteDesignStatusMsg");
+  const ms = days * 86400 * 1000;
+
+  if (isAdminUser()) {
+    if (msg) msg.textContent = "Promoting...";
+    const ok = await applyDesignPriorityMs(designId, ms, false);
+    if (msg) msg.textContent = ok ? "Design promoted!" : "Failed to promote design.";
+    if (ok) {
+      setTimeout(() => {
+        closePromoteDesignModal();
+        if (activeInspectedDesign) openInspectorModal(activeInspectedDesign, activeInspectedCreator, modalSlideIndex);
+      }, 600);
+    }
+    return;
+  }
+
+  if (!canPromoteActiveDesign()) return;
+  const balance = getMnfCoins(currentProfile);
+  if (balance < cost) {
+    if (msg) msg.textContent = `Not enough MNF Coins. You need ${cost.toLocaleString()}, you have ${balance.toLocaleString()}.`;
+    return;
+  }
+
+  if (msg) msg.textContent = "Promoting...";
+  const deducted = await persistMnfCoins(currentSessionUser.id, balance - cost);
+  if (!deducted) {
+    if (msg) msg.textContent = "Failed to deduct coins.";
+    return;
+  }
+
+  const ok = await applyDesignPriorityMs(designId, ms, true);
+  renderNavControls();
+  if (msg) msg.textContent = ok ? "Design promoted!" : "Coins deducted, but failed to activate promotion — contact Admin.";
+  if (ok) {
+    setTimeout(() => {
+      closePromoteDesignModal();
+      if (activeInspectedDesign) openInspectorModal(activeInspectedDesign, activeInspectedCreator, modalSlideIndex);
+    }, 600);
+  }
 }
 
 async function adminClearPriority(designId) {
@@ -2408,8 +2734,10 @@ function openInspectorModal(item, creator, startIndex = 0) {
   setHtml("modalDesignerBadgeText", renderTitleGlowText(creator));
   setText("modalDesignerDiscord", creator.contact ? `Discord: ${creator.contact}` : "Discord: Not Listed");
   setSrc("modalDesignerAvatar", creator.avatar_url || "logo.jpg");
+  setHtml("modalDesignerRoleFrame", renderRoleFrameOverlay(creator));
 
   updateOwnerActionsVisibility();
+  updatePromoteButtonVisibility();
 
   const msgBtn = elById("creatorMessageBtn");
   if (msgBtn) {
@@ -2585,18 +2913,36 @@ function resetZoom() {
 }
 
 // ==================== Promoted Designs Modal ====================
-function openPromotedDesignsModal() {
-  const modal = elById("promotedDesignsModal");
-  if (!modal) return;
-  modal.classList.remove("hidden");
-  modal.classList.add("flex");
+// ==================== Buy MNF Coins ====================
+function getAdminProfileId() {
+  const admin = Object.values(profilesMap).find(p => (p.email || "").toLowerCase() === ADMIN_EMAIL.toLowerCase());
+  return admin ? admin.id : null;
 }
 
-function closePromotedDesignsModal(e) {
-  if (!e || e.target.id === "promotedDesignsModal") {
-    const modal = elById("promotedDesignsModal");
+function openBuyCoinsModal() {
+  if (!currentSessionUser) {
+    signInWithGoogle();
+    return;
+  }
+  const modal = elById("buyCoinsModal");
+  if (modal) { modal.classList.remove("hidden"); modal.classList.add("flex"); }
+}
+
+function closeBuyCoinsModal(e) {
+  if (!e || e.target.id === "buyCoinsModal") {
+    const modal = elById("buyCoinsModal");
     if (modal) { modal.classList.add("hidden"); modal.classList.remove("flex"); }
   }
+}
+
+function messageAdminForCoins() {
+  const adminId = getAdminProfileId();
+  if (!adminId) {
+    showToast("Admin profile not found yet. Try again shortly.", 2500);
+    return;
+  }
+  closeBuyCoinsModal();
+  requireProfileBeforeMessage(() => openDirectMessage(adminId), { type: "message", recipientId: adminId });
 }
 
 // ==================== EXP SERVICES ====================

@@ -110,13 +110,6 @@
         </span>
       </a>
 
-      <!-- Animated Gold Promoted Designs Button -->
-      <button type="button" onclick="openPromotedDesignsModal()"
-        class="gold-promoted-btn px-4 py-1.5 rounded-full font-mono text-[11px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shrink-0">
-        <span>👑</span>
-        <span>Promoted Designs</span>
-      </button>
-
       <!-- Right Header Controls -->
       <div id="navAuthArea" class="flex items-center gap-2.5 flex-wrap justify-end">
         <button type="button" onclick="signInWithGoogle()"
@@ -203,7 +196,10 @@
           <div id="portfolioCreatorCardBox" class="lg:col-span-4 blue-neon-card rounded-2xl p-5 space-y-4">
             <span class="font-mono text-[10px] text-sky-300 uppercase tracking-wider font-bold block">Creator Profile Card</span>
             <div class="flex items-center gap-3.5">
-              <img id="portfolioCreatorAvatar" src="logo.jpg" alt="Creator Avatar" class="w-16 h-16 rounded-xl object-cover border border-sky-400/70 shrink-0 bg-black/40" />
+              <div class="role-frame-wrap shrink-0">
+                <img id="portfolioCreatorAvatar" src="logo.jpg" alt="Creator Avatar" class="w-16 h-16 rounded-xl object-cover border border-sky-400/70 bg-black/40" />
+                <div id="portfolioCreatorRoleFrame"></div>
+              </div>
               <div class="min-w-0 space-y-1">
                 <div class="flex items-center gap-2 flex-wrap">
                   <span id="portfolioCreatorName" class="font-bold text-base neon-name-none truncate"></span>
@@ -248,7 +244,10 @@
         </div>
 
         <div id="studioCreatorCardBox" class="blue-neon-card rounded-xl p-4 flex items-center gap-4">
-          <img id="studioAvatarImg" src="logo.jpg" alt="Avatar" class="w-16 h-16 rounded-xl object-cover border-2 border-sky-400/70 shrink-0 bg-black/40" />
+          <div class="role-frame-wrap shrink-0">
+            <img id="studioAvatarImg" src="logo.jpg" alt="Avatar" class="w-16 h-16 rounded-xl object-cover border-2 border-sky-400/70 bg-black/40" />
+            <div id="studioRoleFrame"></div>
+          </div>
           <div class="space-y-1.5 overflow-hidden">
             <div class="flex items-center gap-2 flex-wrap">
               <span id="studioInGameNameDisplay" class="font-bold text-sm md:text-base neon-name-none truncate">Not Set</span>
@@ -549,6 +548,25 @@
         <span id="discountActiveBadge" class="px-2 py-0.5 rounded bg-black/40 text-[11px]">0 Active</span>
         <span id="discountToggleState" class="text-[11px] text-emerald-200/80">[Expand]</span>
       </button>
+
+      <button type="button" onclick="toggleAdminSection('coins')"
+        class="px-4 py-2.5 rounded-xl bg-amber-400/15 border border-amber-400/45 text-amber-300 font-mono text-xs font-black hover:bg-amber-400/25 transition flex items-center gap-2 cursor-pointer">
+        <span>💰 Grant / Manage MNF Coins</span>
+        <span id="coinsToggleState" class="text-[11px] text-amber-200/80">[Expand]</span>
+      </button>
+    </div>
+
+    <!-- Collapsible Grant / Manage MNF Coins Section -->
+    <div id="adminCoinsSection" class="hidden glass-card rounded-2xl p-6 border border-amber-400/40 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
+        <div>
+          <h3 class="text-lg font-bold text-amber-300">💰 Grant / Manage MNF Coins</h3>
+          <p class="text-xs text-on-surface-variant font-mono mt-0.5">Search a user, set an amount, and grant or deduct MNF Coins from their balance instantly.</p>
+        </div>
+        <input id="adminCoinsSearchInput" type="text" oninput="renderAdminDashboard()" placeholder="Search creator or email..."
+          class="rounded-lg bg-surface-container-low border border-white/15 px-3 py-1.5 text-xs font-mono text-on-surface focus:border-amber-400 focus:ring-0 outline-none" />
+      </div>
+      <div id="adminCoinsList" class="space-y-3"></div>
     </div>
 
     <!-- Collapsible Discount Section (1% to 100%) -->
@@ -847,11 +865,18 @@
 
           <div class="flex items-start justify-between gap-3">
             <h3 id="modalDesignTitle" class="text-2xl font-bold tracking-wide"></h3>
-            <button id="modalStarBtn" type="button" onclick="toggleDesignStarFromModal()"
-              class="px-3 py-1.5 rounded-xl bg-surface-container-high border border-yellow-400/35 text-yellow-300 font-mono text-xs font-bold hover:border-yellow-300 transition shrink-0 flex items-center gap-1">
-              <span>★</span>
-              <span id="modalStarCount">0</span>
-            </button>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button id="modalPromoteBtn" type="button" onclick="openPromoteDesignModal()"
+                class="hidden px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-300 to-amber-500 text-slate-950 font-mono text-xs font-black hover:brightness-110 transition flex items-center gap-1">
+                <span>👑</span>
+                <span>Promote</span>
+              </button>
+              <button id="modalStarBtn" type="button" onclick="toggleDesignStarFromModal()"
+                class="px-3 py-1.5 rounded-xl bg-surface-container-high border border-yellow-400/35 text-yellow-300 font-mono text-xs font-bold hover:border-yellow-300 transition flex items-center gap-1">
+                <span>★</span>
+                <span id="modalStarCount">0</span>
+              </button>
+            </div>
           </div>
 
           <div id="modalPriceBlock" class="flex items-baseline gap-2 flex-wrap"></div>
@@ -863,7 +888,10 @@
             <span class="font-mono text-[10px] text-sky-300 uppercase tracking-wider font-bold block">Creator Card</span>
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div class="flex items-center gap-3 min-w-0">
-                <img id="modalDesignerAvatar" src="logo.jpg" alt="Designer Avatar" class="w-12 h-12 rounded-xl object-cover border border-sky-400/70 shrink-0 bg-black/40" />
+                <div class="role-frame-wrap shrink-0">
+                  <img id="modalDesignerAvatar" src="logo.jpg" alt="Designer Avatar" class="w-12 h-12 rounded-xl object-cover border border-sky-400/70 bg-black/40" />
+                  <div id="modalDesignerRoleFrame"></div>
+                </div>
                 <div class="overflow-hidden space-y-1">
                   <div class="flex items-center gap-2 flex-wrap">
                     <span id="modalDesignerName" class="font-bold text-sm neon-name-none truncate"></span>
@@ -1029,33 +1057,70 @@
     </div>
   </div>
 
-  <!-- Promoted Designs Info Modal -->
-  <div id="promotedDesignsModal" onclick="closePromotedDesignsModal(event)"
+  <!-- Buy MNF Coins Modal -->
+  <div id="buyCoinsModal" onclick="closeBuyCoinsModal(event)"
     class="fixed inset-0 z-50 hidden items-center justify-center bg-black/85 backdrop-blur-md p-4">
     <div onclick="event.stopPropagation()"
-      class="bg-surface-container border border-amber-400/50 rounded-2xl w-full max-w-3xl overflow-hidden shadow-2xl">
-      <div class="relative">
-        <img src="Promoted Designs.jfif" alt="Promoted Designs"
-          class="w-full h-[340px] md:h-[420px] object-cover"
-          onerror="this.src='logo.jpg'; this.classList.add('opacity-60');" />
-        <div class="absolute inset-0 bg-gradient-to-t from-surface-container via-transparent to-transparent"></div>
-      </div>
-      <div class="p-8 space-y-5">
-        <h3 class="text-3xl md:text-4xl font-black bg-gradient-to-r from-amber-200 via-yellow-300 to-amber-500 bg-clip-text text-transparent">
-          Promote your Designs
+      class="bg-surface-container border border-amber-400/50 rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl p-7 space-y-5">
+      <div class="flex items-center justify-between gap-3">
+        <h3 class="text-2xl font-black bg-gradient-to-r from-amber-200 via-yellow-300 to-amber-500 bg-clip-text text-transparent">
+          Buy MNF Coins
         </h3>
-        <p class="text-base text-on-surface-variant leading-relaxed">
-          Promotion places your designs at the <span class="text-amber-300 font-bold">top of the marketplace</span> so visitors see them first. Stand out from the crowd and get more buyers!
-        </p>
-        <div class="bg-amber-400/10 border border-amber-400/30 rounded-2xl p-6 text-center">
-          <span class="font-mono text-2xl md:text-3xl font-black text-amber-300">3 days for 1,000 cash mnfclub</span>
-        </div>
-        <p class="text-sm text-on-surface-variant text-center font-mono">Contact Admin to activate promotion for your design.</p>
-        <button type="button" onclick="closePromotedDesignsModal()"
-          class="w-full py-3 rounded-lg bg-surface-container-high border border-white/15 text-on-surface font-bold text-sm hover:border-amber-400 transition">
-          Close
+        <button type="button" onclick="closeBuyCoinsModal()"
+          class="px-3 py-1 rounded-lg bg-surface-container-high text-xs text-on-surface hover:bg-white/10">
+          ✕ Close
         </button>
       </div>
+      <div class="bg-amber-400/10 border border-amber-400/30 rounded-2xl p-6 text-center space-y-1.5">
+        <span class="font-mono text-xl md:text-2xl font-black text-amber-300">1,000 Cash MNF Club = 1,000 MNF COINS</span>
+        <p class="text-xs text-on-surface-variant font-mono">Any amount scales 1:1 — pay in cash mnfclub, receive the same amount in MNF Coins.</p>
+      </div>
+      <p class="text-sm text-on-surface-variant leading-relaxed text-center">
+        MNF Coins are used to promote your designs to the top of the marketplace. Message the Admin to arrange your purchase and get coins added to your balance.
+      </p>
+      <button type="button" onclick="messageAdminForCoins()"
+        class="w-full py-3 rounded-xl bg-gradient-to-r from-sky-400 to-blue-500 text-slate-950 font-black text-sm hover:brightness-110 transition shadow-md shadow-sky-400/30 flex items-center justify-center gap-2">
+        <span class="material-symbols-outlined text-base">chat</span>
+        Message Admin (ss4459206@gmail.com)
+      </button>
+    </div>
+  </div>
+
+  <!-- Promote Design Modal -->
+  <div id="promoteDesignModal" onclick="closePromoteDesignModal(event)"
+    class="fixed inset-0 z-50 hidden items-center justify-center bg-black/85 backdrop-blur-md p-4">
+    <div onclick="event.stopPropagation()"
+      class="bg-surface-container border border-amber-400/50 rounded-2xl w-full max-w-xl overflow-hidden shadow-2xl p-7 space-y-5">
+      <div class="flex items-center justify-between gap-3">
+        <h3 class="text-2xl font-black bg-gradient-to-r from-amber-200 via-yellow-300 to-amber-500 bg-clip-text text-transparent">
+          👑 Promote Design
+        </h3>
+        <button type="button" onclick="closePromoteDesignModal()"
+          class="px-3 py-1 rounded-lg bg-surface-container-high text-xs text-on-surface hover:bg-white/10">
+          ✕ Close
+        </button>
+      </div>
+      <p id="promoteDesignBalanceNote" class="text-xs font-mono text-amber-300 text-center"></p>
+      <div id="promoteDesignPackages" class="grid grid-cols-1 sm:grid-cols-3 gap-3"></div>
+      <p id="promoteDesignStatusMsg" class="text-xs text-tertiary text-center min-h-[16px]"></p>
+    </div>
+  </div>
+
+  <!-- Banned Account Notice Modal -->
+  <div id="bannedNoticeModal" class="fixed inset-0 z-[80] hidden items-center justify-center bg-black/90 backdrop-blur-md p-4">
+    <div class="bg-surface-container border border-red-500/50 rounded-2xl w-full max-w-md overflow-hidden shadow-2xl p-7 space-y-5 text-center">
+      <div class="w-14 h-14 mx-auto rounded-2xl bg-red-500/15 border border-red-500/40 flex items-center justify-center text-2xl">
+        🚫
+      </div>
+      <h3 class="text-xl font-black text-red-400">Account Suspended</h3>
+      <p class="text-sm text-on-surface-variant leading-relaxed">
+        This account has been banned from MNF DESIGNS. If you believe this is a mistake, please contact the Admin at
+        <span class="text-red-300 font-bold">ss4459206@gmail.com</span>.
+      </p>
+      <button type="button" onclick="closeBannedNoticeModal()"
+        class="w-full py-2.5 rounded-lg bg-surface-container-high border border-white/15 text-on-surface font-bold text-sm hover:border-red-400 transition">
+        Close
+      </button>
     </div>
   </div>
 
