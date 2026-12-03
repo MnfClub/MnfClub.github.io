@@ -551,6 +551,33 @@ body {
   transform: translateY(-1px);
 }
 
+/* ==================== Creator Showcase / Profile View — Signature Role Glow ==================== */
+#creatorPortfolioView.showcase-frame-founder {
+  border-color: rgba(250, 204, 21, 0.9) !important;
+  box-shadow: 0 0 46px rgba(250, 204, 21, 0.38), 0 0 90px rgba(245, 158, 11, 0.2), inset 0 0 30px rgba(253, 224, 71, 0.08);
+  animation: showcaseGlowPulse 3.2s ease-in-out infinite;
+}
+#creatorPortfolioView.showcase-frame-trusted {
+  border-color: rgba(56, 189, 248, 0.9) !important;
+  box-shadow: 0 0 46px rgba(56, 189, 248, 0.38), 0 0 90px rgba(37, 99, 235, 0.2), inset 0 0 30px rgba(125, 211, 252, 0.08);
+  animation: showcaseGlowPulse 3.2s ease-in-out infinite;
+}
+#creatorPortfolioView.showcase-frame-designer {
+  border-color: rgba(192, 132, 252, 0.9) !important;
+  box-shadow: 0 0 46px rgba(192, 132, 252, 0.38), 0 0 90px rgba(168, 85, 247, 0.2), inset 0 0 30px rgba(216, 180, 254, 0.08);
+  animation: showcaseGlowPulse 3.2s ease-in-out infinite;
+}
+#creatorPortfolioView.showcase-frame-exper {
+  border-color: rgba(52, 211, 153, 0.9) !important;
+  box-shadow: 0 0 46px rgba(52, 211, 153, 0.38), 0 0 90px rgba(16, 185, 129, 0.2), inset 0 0 30px rgba(110, 231, 183, 0.08);
+  animation: showcaseGlowPulse 3.2s ease-in-out infinite;
+}
+
+@keyframes showcaseGlowPulse {
+  0%, 100% { filter: brightness(1); }
+  50%      { filter: brightness(1.1); }
+}
+
 /* Promotion package cards */
 .promo-package-card {
   background: linear-gradient(160deg, rgba(42, 27, 4, 0.85), rgba(18, 22, 34, 0.9));

@@ -622,6 +622,7 @@ function renderCreatorPortfolio() {
   if (cardBox) {
     cardBox.className = `lg:col-span-4 ${getCreatorCardGlowClass(badge, activePortfolioCreatorId)} rounded-2xl p-5 space-y-4`;
   }
+  applyShowcaseFrameGlow(badge, activePortfolioCreatorId);
 
   document.getElementById("portfolioCreatorAvatar").src = creator.avatar_url || "logo.jpg";
   setHtml("portfolioCreatorRoleFrame", renderRoleFrameOverlay(creator));
@@ -1077,6 +1078,38 @@ function getCreatorCardGlowClass(badge, profileId) {
   return "blue-neon-card";
 }
 
+// Signature role glow across the whole Creator Showcase / Profile View frame
+function getShowcaseFrameGlowClass(badge, profileId) {
+  const extras = getCreatorExtras(profileId);
+  const effectiveTier = extras.banner || badge;
+  if (effectiveTier === "Founder" || effectiveTier === "founder") return "showcase-frame-founder";
+  if (effectiveTier === "Trusted" || effectiveTier === "trusted") return "showcase-frame-trusted";
+  if (effectiveTier === "Designer" || effectiveTier === "designer") return "showcase-frame-designer";
+  if (effectiveTier === "Exper" || effectiveTier === "exper") return "showcase-frame-exper";
+  return "";
+}
+
+function getShowcaseHeaderAccentClass(badge, profileId) {
+  const extras = getCreatorExtras(profileId);
+  const effectiveTier = extras.banner || badge;
+  if (effectiveTier === "Founder" || effectiveTier === "founder") return "title-text-founder";
+  if (effectiveTier === "Trusted" || effectiveTier === "trusted") return "title-text-trusted";
+  if (effectiveTier === "Designer" || effectiveTier === "designer") return "title-text-designer";
+  if (effectiveTier === "Exper" || effectiveTier === "exper") return "title-text-exper";
+  return "text-secondary";
+}
+
+function applyShowcaseFrameGlow(badge, profileId) {
+  const section = elById("creatorPortfolioView");
+  if (section) {
+    const glowClasses = ["showcase-frame-founder", "showcase-frame-trusted", "showcase-frame-designer", "showcase-frame-exper"];
+    section.classList.remove(...glowClasses);
+    const cls = getShowcaseFrameGlowClass(badge, profileId);
+    if (cls) section.classList.add(cls);
+  }
+  setClass("creatorShowcaseHeaderLabel", `font-mono text-xs uppercase tracking-wider font-bold ${getShowcaseHeaderAccentClass(badge, profileId)}`);
+}
+
 function getCreatorExtras(profileId) {
   try {
     const map = JSON.parse(localStorage.getItem("mnf_creator_extras") || "{}");
@@ -1115,6 +1148,19 @@ let dmPendingImageFile = null;
 let profileCardMandatory = false;
 let pendingGateAction = null;
 const PENDING_GATE_KEY = "mnf_pending_gate";
+let lastShowcaseFreshnessSignature = "";
+
+// Cheap, network-free signature of time-sensitive design/exp-service state
+// (priority active? listing expired?) used to skip unnecessary re-renders.
+function getShowcaseFreshnessSignature() {
+  const designsSig = allDesigns
+    .map(d => `${d.id}:${isDesignPriorityActive(d)}:${isDesignExpiredForPublic(d)}`)
+    .join("|");
+  const expSig = allExpServices
+    .map(s => `${s.id}:${isExpPriorityActive(s)}`)
+    .join("|");
+  return `${designsSig}#${expSig}`;
+}
 
 function isAdminUser() {
   return Boolean(
@@ -1191,18 +1237,27 @@ async function init() {
 
   document.addEventListener("paste", handleClipboardPaste);
 
+  // Egress optimization: this tick never hits the network. It only re-renders
+  // (and therefore reloads) card images when a client-side timer actually
+  // crossed a threshold (a listing/priority expired), instead of rebuilding
+  // every image on every tick regardless of whether anything changed. Hidden
+  // (backgrounded) tabs skip the work entirely.
   setInterval(() => {
+    if (document.hidden) return;
+    const sig = getShowcaseFreshnessSignature();
+    if (sig === lastShowcaseFreshnessSignature) return;
+    lastShowcaseFreshnessSignature = sig;
     renderShowcase();
     if (activePortfolioCreatorId) renderCreatorPortfolio();
-  }, 60000);
+  }, 90000);
 
   setInterval(async () => {
-    if (currentSessionUser) {
+    if (currentSessionUser && !document.hidden) {
       await fetchUserMessages();
       updateChatFabVisibility();
       updateNotificationBar();
     }
-  }, 15000);
+  }, 20000);
 
   const { data: { session } } = await sb.auth.getSession();
   await handleSessionState(session);
@@ -1446,10 +1501,66 @@ async function signOutUser() {
   updateChatFabVisibility();
 }
 
+// Resizes/compresses an image client-side before upload to cut Storage and
+// Cached Egress usage. Non-images, SVGs, and already-small images pass through
+// untouched; any failure falls back to the original file so uploads never break.
+function getCompressionSettingsForFolder(folder) {
+  if (folder === "avatars") return { maxDim: 512, quality: 0.85 };
+  if (folder === "chat-images") return { maxDim: 1280, quality: 0.8 };
+  return { maxDim: 1600, quality: 0.8 }; // design gallery images
+}
+
+function compressImageFile(file, { maxDim = 1600, quality = 0.8 } = {}) {
+  return new Promise((resolve) => {
+    if (!file || !file.type || !file.type.startsWith("image/") || file.type === "image/svg+xml") {
+      resolve(file);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const { width, height } = img;
+        if (width <= maxDim && height <= maxDim) {
+          resolve(file);
+          return;
+        }
+        const scale = Math.min(maxDim / width, maxDim / height);
+        const targetW = Math.max(1, Math.round(width * scale));
+        const targetH = Math.max(1, Math.round(height * scale));
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          canvas.toBlob((blob) => {
+            if (!blob) { resolve(file); return; }
+            const baseName = file.name.replace(/\.(png|jpe?g|webp|gif|bmp)$/i, "");
+            resolve(new File([blob], `${baseName}.jpg`, { type: "image/jpeg" }));
+          }, "image/jpeg", quality);
+        } catch {
+          resolve(file);
+        }
+      };
+      img.onerror = () => resolve(file);
+      img.src = reader.result;
+    };
+    reader.onerror = () => resolve(file);
+    reader.readAsDataURL(file);
+  });
+}
+
 async function uploadMedia(file, folder) {
-  const ext = (file.name.split(".").pop() || "jpg").toLowerCase();
+  // The downloadable design file is a real deliverable asset (not necessarily
+  // an image), so it is uploaded as-is and never compressed.
+  const uploadFile = folder === "downloads"
+    ? file
+    : await compressImageFile(file, getCompressionSettingsForFolder(folder));
+
+  const ext = (uploadFile.name.split(".").pop() || "jpg").toLowerCase();
   const filePath = `${currentSessionUser.id}/${folder}/${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${ext}`;
-  const { error } = await sb.storage.from(BUCKET_NAME).upload(filePath, file);
+  const { error } = await sb.storage.from(BUCKET_NAME).upload(filePath, uploadFile);
   if (error) throw error;
   const { data } = sb.storage.from(BUCKET_NAME).getPublicUrl(filePath);
   return data.publicUrl;
