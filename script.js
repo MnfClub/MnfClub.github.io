@@ -940,6 +940,102 @@ function getDesignImages(item) {
   return list;
 }
 
+// ==================== Lightweight Card Thumbnails ====================
+// Separate, tightly-compressed thumbnail gallery used for card/grid browsing.
+// Only the full-resolution gallery (getDesignImages) is loaded once a design
+// is actually opened in the detail modal, keeping grid browsing cheap.
+function getLocalThumbGalleryMap() {
+  try {
+    return JSON.parse(localStorage.getItem("mnf_design_thumb_galleries") || "{}");
+  } catch {
+    return {};
+  }
+}
+
+function saveLocalThumbGallery(designId, urls) {
+  if (!designId || !Array.isArray(urls) || urls.length === 0) return;
+  try {
+    const map = getLocalThumbGalleryMap();
+    map[String(designId)] = urls;
+    localStorage.setItem("mnf_design_thumb_galleries", JSON.stringify(map));
+  } catch {}
+}
+
+function getDesignCardThumbs(item) {
+  if (!item) return [];
+  const list = [];
+  const addUrl = (u) => {
+    if (typeof u === "string" && u.trim() && !list.includes(u.trim())) {
+      list.push(u.trim());
+    }
+  };
+
+  if (Array.isArray(item.gallery_thumb_urls)) {
+    item.gallery_thumb_urls.forEach(addUrl);
+  } else if (typeof item.gallery_thumb_urls === "string" && item.gallery_thumb_urls.trim()) {
+    try {
+      const parsed = JSON.parse(item.gallery_thumb_urls);
+      if (Array.isArray(parsed)) parsed.forEach(addUrl);
+    } catch {}
+  }
+
+  const localMap = getLocalThumbGalleryMap();
+  if (item.id && Array.isArray(localMap[String(item.id)])) {
+    localMap[String(item.id)].forEach(addUrl);
+  }
+
+  // Legacy designs published before thumbnails existed: fall back to the
+  // full-resolution images rather than showing nothing.
+  if (list.length === 0) return getDesignImages(item);
+  return list;
+}
+
+function designNeedsThumbnailUpgrade(item) {
+  if (!item) return false;
+  if (Array.isArray(item.gallery_thumb_urls) && item.gallery_thumb_urls.length > 0) return false;
+  if (typeof item.gallery_thumb_urls === "string" && item.gallery_thumb_urls.trim()) {
+    try {
+      const parsed = JSON.parse(item.gallery_thumb_urls);
+      if (Array.isArray(parsed) && parsed.length > 0) return false;
+    } catch {}
+  }
+  const localMap = getLocalThumbGalleryMap();
+  if (item.id && Array.isArray(localMap[String(item.id)]) && localMap[String(item.id)].length > 0) return false;
+  return true;
+}
+
+// Admin tool for handling existing heavy images safely: fetches the design's
+// current full-resolution cover image once, compresses it into a lightweight
+// thumbnail, and stores it — without touching the full-resolution gallery
+// used by the detail modal.
+async function adminRegenerateThumbnail(designId) {
+  if (!isAdminUser()) return;
+  const item = allDesigns.find(d => String(d.id) === String(designId));
+  if (!item) return;
+
+  const sourceUrl = item.full_url || item.thumb_url;
+  if (!sourceUrl) return;
+
+  showToast("Generating lightweight thumbnail...", 2500);
+  try {
+    const resp = await fetch(sourceUrl);
+    if (!resp.ok) throw new Error("Could not fetch source image.");
+    const blob = await resp.blob();
+    const sourceFile = new File([blob], "source.jpg", { type: blob.type || "image/jpeg" });
+    const thumbUrl = await uploadMedia(sourceFile, "design-thumbs");
+
+    const existingThumbs = getDesignCardThumbs(item);
+    const nextThumbs = [thumbUrl, ...existingThumbs.slice(1)];
+
+    await sb.from("designs").update({ thumb_url: thumbUrl, gallery_thumb_urls: nextThumbs }).eq("id", designId);
+    saveLocalThumbGallery(designId, nextThumbs);
+    await fetchShowcaseData();
+    showToast("Thumbnail generated!", 2000);
+  } catch (err) {
+    showToast(err.message || "Failed to generate thumbnail.", 3000);
+  }
+}
+
 function renderSingleBadgeGlowText(badge) {
   if (!badge || badge === "None") return "";
   if (badge === "Founder") return `<span class="text-xs title-text-founder">Founder</span>`;
@@ -1507,7 +1603,8 @@ async function signOutUser() {
 function getCompressionSettingsForFolder(folder) {
   if (folder === "avatars") return { maxDim: 512, quality: 0.85 };
   if (folder === "chat-images") return { maxDim: 1280, quality: 0.8 };
-  return { maxDim: 1600, quality: 0.8 }; // design gallery images
+  if (folder === "design-thumbs") return { maxDim: 420, quality: 0.68 }; // lightweight card thumbnail
+  return { maxDim: 1600, quality: 0.8 }; // full-resolution design gallery images (modal/zoom)
 }
 
 function compressImageFile(file, { maxDim = 1600, quality = 0.8 } = {}) {
@@ -1709,6 +1806,8 @@ async function publishDesign(e) {
 
   try {
     const imageUrls = await uploadMultipleMedia(imgFiles, "designs");
+    msg.textContent = `Generating lightweight thumbnails...`;
+    const thumbUrls = await uploadMultipleMedia(imgFiles, "design-thumbs");
 
     let downloadFileUrl = null;
     const dlCheck = elById("designDownloadCheck");
@@ -1729,7 +1828,7 @@ async function publishDesign(e) {
       price: document.getElementById("designPriceInput").value.trim(),
       category: document.getElementById("designCategorySelect").value,
       description: document.getElementById("designDescInput").value.trim(),
-      thumb_url: imageUrls[0],
+      thumb_url: thumbUrls[0] || imageUrls[0],
       full_url: imageUrls[0],
       status: initialStatus,
       is_featured: false,
@@ -1739,8 +1838,17 @@ async function publishDesign(e) {
     let insertRes = await sb.from("designs").insert({
       ...basePayload,
       gallery_urls: imageUrls,
+      gallery_thumb_urls: thumbUrls,
       expires_at: expiresAtIso
     }).select();
+
+    if (insertRes.error) {
+      insertRes = await sb.from("designs").insert({
+        ...basePayload,
+        gallery_urls: imageUrls,
+        expires_at: expiresAtIso
+      }).select();
+    }
 
     if (insertRes.error) {
       insertRes = await sb.from("designs").insert({
@@ -1766,6 +1874,7 @@ async function publishDesign(e) {
     const insertedRow = Array.isArray(insertRes.data) ? insertRes.data[0] : insertRes.data;
     if (insertedRow && insertedRow.id) {
       saveLocalGallery(insertedRow.id, imageUrls);
+      saveLocalThumbGallery(insertedRow.id, thumbUrls);
       setDesignStarsLocal(insertedRow.id, 0);
       if (expiresAtIso) {
         setDesignTimerMeta(insertedRow.id, { listingExpiresAt: expiresAtIso });
@@ -1838,7 +1947,7 @@ function flipCardPhoto(event, designId, delta) {
   event.stopPropagation();
   const item = allDesigns.find(d => String(d.id) === String(designId));
   if (!item) return;
-  const imgs = getDesignImages(item);
+  const imgs = getDesignCardThumbs(item);
   if (imgs.length <= 1) return;
   const current = cardSlideIndexes[designId] || 0;
   const next = (current + delta + imgs.length) % imgs.length;
@@ -1850,7 +1959,7 @@ function setCardPhotoIndex(event, designId, idx) {
   event.stopPropagation();
   const item = allDesigns.find(d => String(d.id) === String(designId));
   if (!item) return;
-  const imgs = getDesignImages(item);
+  const imgs = getDesignCardThumbs(item);
   cardSlideIndexes[designId] = idx;
   updateCardImageInPlace(designId, imgs, idx);
 }
@@ -1909,7 +2018,9 @@ function buildDesignCardElement(item, creator, options = {}) {
   const priorityUntil = getEffectivePriorityUntil(item);
   const starsCount = getDesignStarsCount(item);
   const isStarred = hasUserStarredDesign(item.id);
-  const imgs = getDesignImages(item);
+  // Cards browse lightweight thumbnails; the full-resolution gallery only
+  // loads once the design is opened in the detail modal.
+  const imgs = getDesignCardThumbs(item);
   const activeIdx = Math.min(cardSlideIndexes[item.id] || 0, Math.max(imgs.length - 1, 0));
   const currentImg = imgs[activeIdx] || item.thumb_url || item.full_url;
 
@@ -2455,6 +2566,7 @@ function renderAdminDashboard() {
     const isFeat = isDesignPriorityActive(item);
     const priorityUntil = getEffectivePriorityUntil(item);
     const stars = getDesignStarsCount(item);
+    const needsThumb = designNeedsThumbnailUpgrade(item);
 
     return `
       <div class="bg-surface-container-low border ${isFeat ? "border-amber-400/70" : "border-white/10"} rounded-xl p-4 flex flex-col justify-between gap-3">
@@ -2470,6 +2582,7 @@ function renderAdminDashboard() {
           <div class="text-xs font-mono text-secondary">${Number(item.price).toLocaleString()} cash mnfclub • ${item.category}</div>
           <div class="text-[11px] font-mono text-on-surface-variant truncate">${creator.display_name} (${creator.email || "N/A"})</div>
           ${isFeat ? `<div class="text-[11px] font-mono text-amber-300">👑 Promoted${priorityUntil !== Infinity ? ` (${formatRemainingTime(priorityUntil)})` : ""}</div>` : ""}
+          ${needsThumb ? `<div class="text-[10px] font-mono text-sky-300">No lightweight thumbnail yet — uses full image in grids.</div>` : ""}
         </div>
 
         <div class="space-y-2 pt-2 border-t border-white/5">
@@ -2492,6 +2605,12 @@ function renderAdminDashboard() {
               <button type="button" onclick="adminClearPriority('${item.id}')"
                 class="px-2.5 py-1 rounded-lg bg-surface-container-high border border-amber-400/35 text-amber-300 font-mono text-xs font-bold">
                 Stop Priority
+              </button>
+            ` : ""}
+            ${needsThumb ? `
+              <button type="button" onclick="adminRegenerateThumbnail('${item.id}')"
+                class="px-2.5 py-1 rounded-lg bg-sky-400/20 border border-sky-400/40 text-sky-300 text-xs font-bold">
+                Generate Thumbnail
               </button>
             ` : ""}
             <button type="button" onclick="openInspectorModalById('${item.id}')"
@@ -2947,9 +3066,13 @@ async function saveEditedDesign(e) {
   try {
     const existingImgs = getDesignImages(activeInspectedDesign);
     let finalImgs = existingImgs.length ? existingImgs : [activeInspectedDesign.thumb_url || activeInspectedDesign.full_url];
+    let finalThumbs = getDesignCardThumbs(activeInspectedDesign);
     const newFiles = document.getElementById("editDesignImage").files;
     if (newFiles && newFiles.length > 0) {
+      msg.textContent = "Uploading new images...";
       finalImgs = await uploadMultipleMedia(newFiles, "designs");
+      msg.textContent = "Generating lightweight thumbnails...";
+      finalThumbs = await uploadMultipleMedia(newFiles, "design-thumbs");
     }
 
     const updatedFields = {
@@ -2957,9 +3080,10 @@ async function saveEditedDesign(e) {
       price: document.getElementById("editDesignPrice").value.trim(),
       category: document.getElementById("editDesignCategory").value,
       description: document.getElementById("editDesignDesc").value.trim(),
-      thumb_url: finalImgs[0],
+      thumb_url: finalThumbs[0] || finalImgs[0],
       full_url: finalImgs[0],
-      gallery_urls: finalImgs
+      gallery_urls: finalImgs,
+      gallery_thumb_urls: finalThumbs
     };
 
     if (isAdminUser() && activeInspectedDesign.status === "pending") {
@@ -2975,6 +3099,7 @@ async function saveEditedDesign(e) {
     if (updateRes.error) {
       const fallbackFields = { ...updatedFields };
       delete fallbackFields.gallery_urls;
+      delete fallbackFields.gallery_thumb_urls;
       let fallbackQuery = sb.from("designs").update(fallbackFields).eq("id", activeInspectedDesign.id);
       if (!isAdminUser()) {
         fallbackQuery = fallbackQuery.eq("user_id", currentSessionUser.id);
@@ -2984,6 +3109,7 @@ async function saveEditedDesign(e) {
     }
 
     saveLocalGallery(activeInspectedDesign.id, finalImgs);
+    saveLocalThumbGallery(activeInspectedDesign.id, finalThumbs);
     activeInspectedDesign = { ...activeInspectedDesign, ...updatedFields };
     await fetchShowcaseData();
     openInspectorModal(activeInspectedDesign, activeInspectedCreator, 0);
